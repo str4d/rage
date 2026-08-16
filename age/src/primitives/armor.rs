@@ -294,12 +294,12 @@ enum ArmorIs<W> {
 /// use std::iter;
 ///
 /// # fn run_main() -> Result<(), ()> {
-/// # let identity = age::x25519::Identity::generate();
+/// # let identity = age::pq::Identity::generate();
 /// # let load_recipient = || Ok(identity.to_public());
 /// let recipient = load_recipient()?;
 /// let plaintext = b"Hello world!";
 ///
-/// # fn encrypt(recipient: age::x25519::Recipient, plaintext: &[u8]) -> Result<Vec<u8>, age::EncryptError> {
+/// # fn encrypt(recipient: age::pq::Recipient, plaintext: &[u8]) -> Result<Vec<u8>, age::EncryptError> {
 /// let encrypted = {
 ///     let encryptor = age::Encryptor::with_recipients(iter::once(&recipient as _))
 ///         .expect("we provided a recipient");
@@ -319,7 +319,7 @@ enum ArmorIs<W> {
 /// };
 /// # Ok(encrypted)
 /// # }
-/// # fn decrypt(identity: age::x25519::Identity, encrypted: Vec<u8>) -> Result<Vec<u8>, age::DecryptError> {
+/// # fn decrypt(identity: age::pq::Identity, encrypted: Vec<u8>) -> Result<Vec<u8>, age::DecryptError> {
 /// # let decrypted = {
 /// #     let decryptor = age::Decryptor::new(age::armor::ArmoredReader::new(&encrypted[..]))?;
 /// #     let mut decrypted = vec![];
@@ -665,7 +665,7 @@ enum StartPos {
 /// use std::iter;
 ///
 /// # fn run_main() -> Result<(), ()> {
-/// # fn encrypt(recipient: age::x25519::Recipient, plaintext: &[u8]) -> Result<Vec<u8>, age::EncryptError> {
+/// # fn encrypt(recipient: age::pq::Recipient, plaintext: &[u8]) -> Result<Vec<u8>, age::EncryptError> {
 /// # let encrypted = {
 /// #     let encryptor = age::Encryptor::with_recipients(iter::once(&recipient as _))
 /// #         .expect("we provided a recipient");
@@ -683,13 +683,13 @@ enum StartPos {
 /// # };
 /// # Ok(encrypted)
 /// # }
-/// # let load_identity = || Ok(age::x25519::Identity::generate());
+/// # let load_identity = || Ok(age::pq::Identity::generate());
 /// let identity = load_identity()?;
 /// # let plaintext = b"Hello world!";
 /// # let load_encrypted_file = || encrypt(identity.to_public(), &plaintext[..]).map_err(|_| ());
 /// let encrypted = load_encrypted_file()?;
 ///
-/// # fn decrypt(identity: age::x25519::Identity, encrypted: Vec<u8>) -> Result<Vec<u8>, age::DecryptError> {
+/// # fn decrypt(identity: age::pq::Identity, encrypted: Vec<u8>) -> Result<Vec<u8>, age::DecryptError> {
 /// let decrypted = {
 ///     let decryptor = age::Decryptor::new(age::armor::ArmoredReader::new(&encrypted[..]))?;
 ///

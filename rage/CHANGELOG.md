@@ -15,10 +15,13 @@ to 1.0.0 are beta releases.
 ### Added
 - Support for new native age recipient types:
   - `age1pq1..`
+- `--pq` option to `rage-keygen`.
 
 ### Changed
 - MSRV is now 1.87.0.
 - MSRV for `rage-mount` (behind the `mount` feature flag) is now 1.88.0.
+- `rage-keygen` now generates hybrid post-quantum keys by default. The prior
+  classic identities can be generated with `rage-keygen --pq=false`.
 - On Unix, `rage -d -o FILE` now creates new plaintext files with mode `0o600`
   before applying the umask. Existing files retain their permissions.
 
