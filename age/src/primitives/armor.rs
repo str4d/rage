@@ -91,8 +91,8 @@ impl<W: Write> LineEndingWriter<W> {
     }
 
     fn flush_buffered(&mut self) -> io::Result<()> {
+        // `write` has already counted these bytes in `total_written`.
         self.inner.write_all(&self.buf)?;
-        self.total_written += self.buf.len();
         self.buf.clear();
         Ok(())
     }
@@ -1379,6 +1379,28 @@ mod tests {
 
             assert_eq!(buf, data);
         }
+    }
+
+    #[test]
+    fn armored_round_trip_with_flush() {
+        let data = vec![0x42u8; 20_000];
+
+        let mut encoded = vec![];
+        {
+            let mut out = ArmoredWriter::wrap_output(&mut encoded, Format::AsciiArmor).unwrap();
+            out.write_all(&data[..10_000]).unwrap();
+            out.flush().unwrap();
+            out.write_all(&data[10_000..]).unwrap();
+            out.finish().unwrap();
+        }
+
+        let mut buf = vec![];
+        {
+            let mut input = ArmoredReader::new(&encoded[..]);
+            input.read_to_end(&mut buf).unwrap();
+        }
+
+        assert_eq!(buf, data);
     }
 
     #[cfg(feature = "async")]
