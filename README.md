@@ -149,6 +149,11 @@ following values:
 - `ALLOW_INSECURE` (the default when the variable is unset or empty) does not enforce any
   policy.
 
+By default, a warning is printed to standard error if `AGE_PQC_REQUIRED=YES` would have
+rejected the operation. Set `AGE_PQC_WARNINGS=VERBOSE` for more detail about the
+violation, or `AGE_PQC_WARNINGS=SILENCE_I_KNOW_ITS_NOT_SAFE` to suppress warnings
+without changing the policy.
+
 ### Passphrases
 
 Files can be encrypted with a passphrase by using `-p/--passphrase`. By default

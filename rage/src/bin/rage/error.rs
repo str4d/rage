@@ -212,6 +212,7 @@ pub(crate) enum Error {
     Encryption(EncryptError),
     IdentityFlagAmbiguous,
     InvalidPqcRequired,
+    InvalidPqcWarnings,
     MixedEncryptAndDecrypt,
     SameInputAndOutput(String),
 }
@@ -237,6 +238,7 @@ impl fmt::Debug for Error {
             Error::Encryption(e) => writeln!(f, "{e}")?,
             Error::IdentityFlagAmbiguous => wlnfl!(f, "err-identity-ambiguous")?,
             Error::InvalidPqcRequired => wlnfl!(f, "err-invalid-pqc-required")?,
+            Error::InvalidPqcWarnings => wlnfl!(f, "err-invalid-pqc-warnings")?,
             Error::MixedEncryptAndDecrypt => wlnfl!(f, "err-mixed-encrypt-decrypt")?,
             Error::SameInputAndOutput(filename) => {
                 wlnfl!(f, "err-same-input-and-output", filename = filename.as_str())?

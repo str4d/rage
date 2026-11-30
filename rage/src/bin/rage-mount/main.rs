@@ -68,6 +68,7 @@ enum Error {
     MissingMountpoint,
     MissingType,
     InvalidPqcRequired,
+    InvalidPqcWarnings,
     PostquantumRequired(&'static str),
     UnknownType(String),
 }
@@ -105,6 +106,7 @@ impl fmt::Debug for Error {
             Error::IdentityRead(e) => write!(f, "{e}"),
             Error::Io(e) => write!(f, "{e}"),
             Error::InvalidPqcRequired => wfl!(f, "err-invalid-pqc-required"),
+            Error::InvalidPqcWarnings => wfl!(f, "err-invalid-pqc-warnings"),
             Error::PostquantumRequired(stanza) => {
                 wfl!(f, "err-dec-pqc-required", stanza = stanza.to_string())
             }
@@ -132,11 +134,13 @@ fn mount_fs<T: FilesystemMT + Send + Sync + 'static, F>(
     open: F,
     mountpoint: String,
     finished: mpsc::Receiver<()>,
+    policy: &pqc::PqcPolicy,
 ) -> Result<(), Error>
 where
     F: FnOnce() -> io::Result<T>,
 {
     let fs = open().map(|fs| fuse_mt::FuseMT::new(fs, 1))?;
+    policy.completed();
     info!("{}", fl!("info-mounting-as-fuse"));
 
     // Mount the filesystem.
@@ -155,6 +159,7 @@ fn mount_stream(
     stream: StreamReader<ArmoredReader<io::BufReader<File>>>,
     types: String,
     mountpoint: String,
+    policy: &pqc::PqcPolicy,
 ) -> Result<(), Error> {
     // We want to block until either Ctrl-C, or the filesystem is unmounted externally.
     // Set up a channel for notifying the main thread that we should exit.
@@ -168,11 +173,13 @@ fn mount_stream(
             || crate::tar::AgeTarFs::open(stream, destroy_tx),
             mountpoint,
             finished,
+            policy,
         ),
         "zip" => mount_fs(
             || crate::zip::AgeZipFs::open(stream, destroy_tx),
             mountpoint,
             finished,
+            policy,
         ),
         _ => Err(Error::UnknownType(types)),
     }
@@ -197,7 +204,10 @@ fn main() -> Result<(), Error> {
     }
 
     let opts = cli::AgeMountOptions::parse();
-    let policy = pqc::PqcPolicy::from_env().map_err(|()| Error::InvalidPqcRequired)?;
+    let policy = pqc::PqcPolicy::from_env().map_err(|setting| match setting {
+        pqc::InvalidSetting::Required => Error::InvalidPqcRequired,
+        pqc::InvalidSetting::Warnings => Error::InvalidPqcWarnings,
+    })?;
 
     if opts.filename.is_empty() {
         return Err(Error::MissingFilename);
@@ -221,11 +231,9 @@ fn main() -> Result<(), Error> {
     let mut stdin_guard = StdinGuard::new(false);
 
     let decryptor = age::Decryptor::new_buffered(ArmoredReader::new(file))?;
-    if policy.require_decrypt() {
-        if let Some(tag) = pqc::classic_stanza(&decryptor) {
-            return Err(Error::PostquantumRequired(tag));
-        }
-    }
+    policy
+        .check_decrypt(&decryptor)
+        .map_err(Error::PostquantumRequired)?;
 
     if decryptor.is_scrypt() {
         match read_secret(&fl!("type-passphrase"), &fl!("prompt-passphrase"), None) {
@@ -238,7 +246,7 @@ fn main() -> Result<(), Error> {
                 decryptor
                     .decrypt(Some(&identity as _).into_iter())
                     .map_err(|e| e.into())
-                    .and_then(|stream| mount_stream(stream, types, mountpoint))
+                    .and_then(|stream| mount_stream(stream, types, mountpoint, &policy))
             }
             Err(_) => Ok(()),
         }
@@ -252,6 +260,6 @@ fn main() -> Result<(), Error> {
         decryptor
             .decrypt(identities.iter().map(|i| &**i))
             .map_err(|e| e.into())
-            .and_then(|stream| mount_stream(stream, types, mountpoint))
+            .and_then(|stream| mount_stream(stream, types, mountpoint, &policy))
     }
 }

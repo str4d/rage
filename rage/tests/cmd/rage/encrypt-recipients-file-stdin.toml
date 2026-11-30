@@ -8,4 +8,6 @@ stdout = """
 ...
 -----END AGE ENCRYPTED FILE-----
 """
-stderr = ""
+stderr = """
+[..]https://age-encryption.org/pq-warning
+"""

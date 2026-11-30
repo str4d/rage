@@ -30,6 +30,10 @@ to 1.0.0 are beta releases.
 - MSRV for `rage-mount` (behind the `mount` feature flag) is now 1.88.0.
 - `rage-keygen` now generates hybrid post-quantum keys by default. The prior
   classic identities can be generated with `rage-keygen --pq=false`.
+- `rage` and `rage-mount` now warn on standard error when an operation is
+  allowed but would have been rejected by `AGE_PQC_REQUIRED=YES`. Set
+  `AGE_PQC_WARNINGS=VERBOSE` for more detail, or
+  `AGE_PQC_WARNINGS=SILENCE_I_KNOW_ITS_NOT_SAFE` to suppress warnings.
 - On Unix, `rage -d -o FILE` now creates new plaintext files with mode `0o600`
   before applying the umask. Existing files retain their permissions.
 

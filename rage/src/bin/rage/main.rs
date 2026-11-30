@@ -105,7 +105,7 @@ impl<R: io::Read, const N: usize> io::Read for ReadChecker<R, N> {
     }
 }
 
-fn encrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::EncryptError> {
+fn encrypt(opts: AgeOptions, policy: &pqc::PqcPolicy) -> Result<(), error::EncryptError> {
     if opts.plugin_name.is_some() {
         return Err(error::EncryptError::PluginNameFlag);
     }
@@ -198,6 +198,7 @@ fn encrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::Encryp
     };
 
     let mut output = encryptor.wrap_output(ArmoredWriter::wrap_output(output, format)?)?;
+    policy.header_encrypted();
 
     // Give more useful errors specifically when writing to the output.
     let map_io_errors = |e: io::Error| match e.kind() {
@@ -243,7 +244,7 @@ fn write_output<R: io::Read, W: io::Write>(
     Ok(())
 }
 
-fn decrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::DecryptError> {
+fn decrypt(opts: AgeOptions, policy: &pqc::PqcPolicy) -> Result<(), error::DecryptError> {
     if opts.armor {
         return Err(error::DecryptError::ArmorFlag);
     }
@@ -314,11 +315,9 @@ fn decrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::Decryp
     );
 
     let decryptor = age::Decryptor::new_buffered(ArmoredReader::new(input))?;
-    if policy.require_decrypt() {
-        if let Some(tag) = pqc::classic_stanza(&decryptor) {
-            return Err(error::DecryptError::PostquantumRequired(tag));
-        }
-    }
+    policy
+        .check_decrypt(&decryptor)
+        .map_err(error::DecryptError::PostquantumRequired)?;
 
     if decryptor.is_scrypt() {
         if identities_were_provided {
@@ -344,6 +343,7 @@ fn decrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::Decryp
                 decryptor
                     .decrypt(Some(&identity as _).into_iter())
                     .map_err(|e| e.into())
+                    .inspect(|_| policy.header_decrypted())
                     .and_then(|input| write_output(input, output))
             }
             Err(pinentry::Error::Cancelled) => Ok(()),
@@ -369,6 +369,7 @@ fn decrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::Decryp
         decryptor
             .decrypt(identities.iter().map(|i| i.as_ref() as &dyn Identity))
             .map_err(|e| e.into())
+            .inspect(|_| policy.header_decrypted())
             .and_then(|input| write_output(input, output))
     }
 }
@@ -396,7 +397,10 @@ fn main() -> Result<(), error::Error> {
     }
 
     let opts = AgeOptions::parse();
-    let policy = pqc::PqcPolicy::from_env().map_err(|()| error::Error::InvalidPqcRequired)?;
+    let policy = pqc::PqcPolicy::from_env().map_err(|setting| match setting {
+        pqc::InvalidSetting::Required => error::Error::InvalidPqcRequired,
+        pqc::InvalidSetting::Warnings => error::Error::InvalidPqcWarnings,
+    })?;
 
     if opts.encrypt && opts.decrypt {
         return Err(error::Error::MixedEncryptAndDecrypt);
@@ -418,8 +422,8 @@ fn main() -> Result<(), error::Error> {
     }
 
     if opts.decrypt {
-        decrypt(opts, policy).map_err(error::Error::from)
+        decrypt(opts, &policy).map_err(error::Error::from)
     } else {
-        encrypt(opts, policy).map_err(error::Error::from)
+        encrypt(opts, &policy).map_err(error::Error::from)
     }
 }

@@ -28,6 +28,10 @@
 -env-pqc-allow-only-decrypt = ALLOW_ONLY_DECRYPT
 -env-pqc-allow-insecure = ALLOW_INSECURE
 
+-env-pqc-warnings = AGE_PQC_WARNINGS
+-env-pqc-verbose = VERBOSE
+-env-pqc-silence = SILENCE_I_KNOW_ITS_NOT_SAFE
+
 -ssh-rsa = ssh-rsa
 -ssh-ed25519 = ssh-ed25519
 -ssh-authorized-keys = authorized_keys
@@ -139,6 +143,9 @@ type-passphrase = Type passphrase
 prompt-passphrase = Passphrase
 
 warn-double-encrypting = Encrypting an already-encrypted file
+warn-pqc-classic = The encrypted file could be decrypted by a future quantum computer. See {$url}
+warn-pqc-enc-verbose = At least one recipient is not known to be post-quantum: it did not provide the postquantum label.
+warn-pqc-dec-verbose = This file contains a {$stanza} recipient stanza, which is not post-quantum.
 
 ## General errors
 
@@ -154,6 +161,8 @@ err-same-input-and-output = Input and output are the same file '{$filename}'.
 err-invalid-pqc-required =
     Invalid {-env-pqc-required} value. Use {-env-pqc-yes}, {-env-pqc-allow-only-decrypt},
     or {-env-pqc-allow-insecure}.
+err-invalid-pqc-warnings =
+    Invalid {-env-pqc-warnings} value. Use {-env-pqc-verbose} or {-env-pqc-silence}.
 
 err-ux-A = Did {-rage} not do what you expected? Could an error be more useful?
 err-ux-B = Tell us
@@ -485,6 +494,19 @@ man-env-pqc-required =
     keys. This is the default when the variable is unset or empty.
 
     Any other value is an error.
+
+man-env-pqc-warnings =
+    By default, a warning is printed to standard error if
+    {-env-pqc-required}={-env-pqc-yes} would have rejected the operation. The
+    warning is printed as soon as the file header has been encrypted or decrypted,
+    before the payload is processed.
+    {-env-pqc-warnings} controls this warning, and accepts the following values:
+
+    {-env-pqc-verbose}: Print more detail about why the warning was triggered.
+
+    {-env-pqc-silence}: Suppress the warning, without changing the policy.
+
+    Any other non-empty value is an error.
 
 man-examples-heading = EXAMPLES
 

@@ -76,6 +76,7 @@ impl ManpageSection {
     }
 
     fn paragraph(mut self, content: String) -> Self {
+        self.0.control("PP", []);
         self.0.text(format_localized(content));
         self
     }
@@ -286,6 +287,7 @@ impl Cli {
 
                 ManpageSection::new(fl!("man-environment-heading"))
                     .paragraph(fl!("man-env-pqc-required"))
+                    .paragraph(fl!("man-env-pqc-warnings"))
                     .render(w)?;
 
                 Examples([
@@ -428,6 +430,7 @@ impl Cli {
             |_, w| {
                 ManpageSection::new(fl!("man-environment-heading"))
                     .paragraph(fl!("man-env-pqc-required"))
+                    .paragraph(fl!("man-env-pqc-warnings"))
                     .render(w)?;
 
                 Examples([

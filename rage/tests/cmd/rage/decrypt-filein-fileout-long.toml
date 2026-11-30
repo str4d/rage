@@ -2,4 +2,6 @@ bin.name = "rage"
 args = "--decrypt --identity key.txt --output file.txt file.age.txt"
 stdin = ""
 stdout = ""
-stderr = ""
+stderr = """
+[..]https://age-encryption.org/pq-warning
+"""

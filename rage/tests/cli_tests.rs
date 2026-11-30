@@ -2,7 +2,9 @@
 fn cli_tests() {
     let tests = trycmd::TestCases::new();
     // Empty values select the CLI defaults, regardless of the caller's policy.
-    tests.env("AGE_PQC_REQUIRED", "");
+    tests
+        .env("AGE_PQC_REQUIRED", "")
+        .env("AGE_PQC_WARNINGS", "");
 
     tests.case("tests/cmd/*/*.toml");
 
@@ -63,6 +65,7 @@ fn unix_output_file_modes() {
     fn rage(args: &[&OsStr]) -> Output {
         Command::new("/bin/sh")
             .env_remove("AGE_PQC_REQUIRED")
+            .env_remove("AGE_PQC_WARNINGS")
             .args(["-c", "umask 027; exec \"$@\"", "sh"])
             .arg(env!("CARGO_BIN_EXE_rage"))
             .args(args)
