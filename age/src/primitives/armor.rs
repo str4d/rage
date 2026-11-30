@@ -1354,6 +1354,64 @@ mod tests {
     #[cfg(feature = "async")]
     use futures_test::task::noop_context;
 
+    struct FailsAfterLine<R> {
+        inner: R,
+        fail_at: u64,
+    }
+
+    impl<R: std::io::BufRead + Seek> Read for FailsAfterLine<R> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.inner.stream_position()? >= self.fail_at {
+                Err(std::io::Error::other("temporary input failure"))
+            } else {
+                let remaining = (self.fail_at - self.inner.stream_position()?) as usize;
+                let len = remaining.min(buf.len());
+                self.inner.read(&mut buf[..len])
+            }
+        }
+    }
+
+    impl<R: std::io::BufRead + Seek> std::io::BufRead for FailsAfterLine<R> {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            if self.inner.stream_position()? >= self.fail_at {
+                Err(std::io::Error::other("temporary input failure"))
+            } else {
+                self.inner.fill_buf()
+            }
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.inner.consume(amount);
+        }
+    }
+
+    #[test]
+    fn returns_decoded_bytes_before_next_line_failure() {
+        let data = vec![42; 48];
+        let mut writer = ArmoredWriter::wrap_output(Vec::new(), Format::AsciiArmor).unwrap();
+        writer.write_all(&data).unwrap();
+        let armored = writer.finish().unwrap();
+        let first_line_end = armored.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+        let second_line_end = armored[first_line_end..]
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .unwrap()
+            + first_line_end
+            + 1;
+        let input = FailsAfterLine {
+            inner: std::io::BufReader::new(Cursor::new(armored)),
+            fail_at: second_line_end as u64,
+        };
+        let mut reader = ArmoredReader::new(input);
+        let mut first = [0; 1];
+        assert_eq!(reader.read(&mut first).unwrap(), 1);
+        assert_eq!(first[0], 42);
+        let mut output = [0; 192];
+        let read = reader.read(&mut output).unwrap();
+        assert_eq!(read, data.len() - 1);
+        assert_eq!(&output[..read], &data[1..]);
+    }
+
     #[test]
     fn armored_flush_round_trip() {
         let data = vec![0x42; 20_000];

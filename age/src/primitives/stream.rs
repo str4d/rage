@@ -1110,6 +1110,109 @@ mod tests {
         assert_eq!(reader.len().unwrap(), 0);
     }
 
+    struct FailsOnce {
+        inner: Cursor<Vec<u8>>,
+        failed: bool,
+    }
+
+    impl Read for FailsOnce {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !self.failed && self.inner.position() > 0 {
+                self.failed = true;
+                Err(io::Error::other("temporary read failure"))
+            } else {
+                let len = buf.len().min(17);
+                self.inner.read(&mut buf[..len])
+            }
+        }
+    }
+
+    impl Seek for FailsOnce {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    #[test]
+    fn retry_after_transient_read_error() {
+        let data = vec![42; CHUNK_SIZE + 7];
+        let mut encrypted = Vec::new();
+        let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+        writer.write_all(&data).unwrap();
+        writer.finish().unwrap();
+        let inner = FailsOnce {
+            inner: Cursor::new(encrypted),
+            failed: false,
+        };
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), inner);
+        let mut byte = [0; 1];
+        assert_eq!(
+            reader.read(&mut byte).unwrap_err().kind(),
+            io::ErrorKind::Other
+        );
+        assert_eq!(reader.seek(SeekFrom::Start(0)).unwrap(), 0);
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
+        assert_eq!(
+            reader.seek(SeekFrom::Start(CHUNK_SIZE as u64)).unwrap(),
+            CHUNK_SIZE as u64
+        );
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
+    }
+
+    #[test]
+    fn seek_after_transient_read_error() {
+        let data = vec![42; CHUNK_SIZE + 7];
+        let mut encrypted = Vec::new();
+        let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+        writer.write_all(&data).unwrap();
+        writer.finish().unwrap();
+        let inner = FailsOnce {
+            inner: Cursor::new(encrypted),
+            failed: false,
+        };
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), inner);
+        let mut byte = [0; 1];
+        assert_eq!(
+            reader.read(&mut byte).unwrap_err().kind(),
+            io::ErrorKind::Other
+        );
+        assert_eq!(reader.seek(SeekFrom::Start(0)).unwrap(), 0);
+        let mut plaintext = Vec::new();
+        reader.read_to_end(&mut plaintext).unwrap();
+        assert_eq!(plaintext, data);
+        assert_eq!(
+            reader.seek(SeekFrom::Start(CHUNK_SIZE as u64)).unwrap(),
+            CHUNK_SIZE as u64
+        );
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
+    }
+
+    #[test]
+    fn failed_length_probe_preserves_reader_state() {
+        let data = vec![42; CHUNK_SIZE + 7];
+        let mut encrypted = Vec::new();
+        let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+        writer.write_all(&data).unwrap();
+        writer.finish().unwrap();
+        encrypted.pop();
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
+        let mut byte = [0; 1];
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(
+            reader.seek(SeekFrom::End(0)).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        let mut first_chunk = vec![0; CHUNK_SIZE - 1];
+        reader.read_exact(&mut first_chunk).unwrap();
+        assert!(first_chunk.iter().all(|&value| value == 42));
+        assert_eq!(reader.seek(SeekFrom::Start(0)).unwrap(), 0);
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
+    }
+
     #[test]
     fn seek_from_end_with_exact_chunk() {
         let plaintext: Vec<u8> = vec![42; 65536];
