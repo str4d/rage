@@ -2276,6 +2276,7 @@ name = "rage"
 version = "0.12.1"
 dependencies = [
  "age",
+ "age-core",
  "chrono",
  "clap",
  "clap_complete",

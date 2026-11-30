@@ -136,6 +136,19 @@ identities with `age-plugin-pq -identity`.
 
 [`age-plugin-pq`]: https://github.com/FiloSottile/age/tree/main/extra/age-plugin-pq
 
+`rage` and `rage-mount` listen to the environment variable `AGE_PQC_REQUIRED`, which
+sets a policy for usage of post-quantum recipients and identities. It accepts the
+following values:
+- `YES` enforces two policies:
+  - Reject encryption unless **every** recipient (including recipients provided by a
+    plugin) uses post-quantum stanzas (i.e. with the `postquantum` label). This policy
+    is hard (fail-closed).
+  - Reject decryption of files with headers containing any recognized classic recipient
+    stanza. This policy is soft (fail-open on unknown stanza kinds).
+- `ALLOW_ONLY_DECRYPT` enforces only the encryption policy.
+- `ALLOW_INSECURE` (the default when the variable is unset or empty) does not enforce any
+  policy.
+
 ### Passphrases
 
 Files can be encrypted with a passphrase by using `-p/--passphrase`. By default

@@ -196,6 +196,20 @@ impl<R> Decryptor<R> {
         }
     }
 
+    /// Checks if the parsed header contains a recipient stanza with this tag.
+    ///
+    /// Returns:
+    /// - `Some(true)` if a recipient stanza with this tag exists.
+    /// - `Some(false)` if no recipient stanza with this tag exists.
+    /// - `None` if the header version is unknown (and thus the stanzas cannot be
+    ///   inspected).
+    pub fn has_recipient_stanza_tag(&self, tag: &str) -> Option<bool> {
+        match &self.header {
+            Header::V1(header) => Some(header.has_recipient_stanza_tag(tag)),
+            Header::Unknown(_) => None,
+        }
+    }
+
     /// Returns `true` if the age file is encrypted to a passphrase.
     pub fn is_scrypt(&self) -> bool {
         match &self.header {

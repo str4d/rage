@@ -23,6 +23,11 @@
 
 -rage-mount = rage-mount
 
+-env-pqc-required = AGE_PQC_REQUIRED
+-env-pqc-yes = YES
+-env-pqc-allow-only-decrypt = ALLOW_ONLY_DECRYPT
+-env-pqc-allow-insecure = ALLOW_INSECURE
+
 -ssh-rsa = ssh-rsa
 -ssh-ed25519 = ssh-ed25519
 -ssh-authorized-keys = authorized_keys
@@ -146,6 +151,10 @@ err-mixed-encrypt-decrypt = {-flag-encrypt} can't be used with {-flag-decrypt}.
 err-passphrase-timed-out = Timed out waiting for passphrase input.
 err-same-input-and-output = Input and output are the same file '{$filename}'.
 
+err-invalid-pqc-required =
+    Invalid {-env-pqc-required} value. Use {-env-pqc-yes}, {-env-pqc-allow-only-decrypt},
+    or {-env-pqc-allow-insecure}.
+
 err-ux-A = Did {-rage} not do what you expected? Could an error be more useful?
 err-ux-B = Tell us
 # Put (len(A) - len(B) - 32) spaces here.
@@ -166,6 +175,8 @@ err-enc-mixed-recipients-file-passphrase = {-flag-recipients-file} can't be used
 err-enc-passphrase-without-file = File to encrypt must be passed as an argument when using {-flag-passphrase}.
 
 err-enc-plugin-name-flag = {-flag-plugin-name} can't be used with {-flag-encrypt}.
+
+err-enc-pqc-required = Cannot encrypt to a recipient because it would violate the current setting of {-env-pqc-required}.
 
 ## Decryption errors
 
@@ -192,6 +203,10 @@ err-dec-passphrase-without-file-win =
     This file requires a passphrase, and on Windows the
     file to decrypt must be passed as a positional argument
     when decrypting with a passphrase.
+
+err-dec-pqc-required =
+    This file includes a '{$stanza}' stanza, which is not post-quantum and was rejected by
+    the current setting of {-env-pqc-required}.
 
 err-dec-recipient-flag = {-flag-recipient} can't be used with {-flag-decrypt}.
 err-dec-recipients-file-flag = {-flag-recipients-file} can't be used with {-flag-decrypt}.
@@ -451,6 +466,25 @@ man-rage-plugins =
     {-flag-identity} flags. Plugins for which the concept of separate identities
     doesn't make sense (such as a password-encryption plugin) may instruct the user
     to use the {-flag-plugin-name} flag.
+
+man-environment-heading = ENVIRONMENT
+
+man-env-pqc-required =
+    {-env-pqc-required} sets a policy for the use of post-quantum {recipients}
+    and {identities}. It accepts the following values:
+
+    {-env-pqc-yes}: Reject encryption unless every {recipient} (including any
+    provided by a plugin) is post-quantum, and reject decryption of files that
+    contain any recognized classic {recipient} stanza. Files that only contain
+    unrecognized stanza kinds are not rejected.
+
+    {-env-pqc-allow-only-decrypt}: Reject encryption as above, but allow
+    decryption of any file.
+
+    {-env-pqc-allow-insecure}: Allow encryption to and decryption with classic
+    keys. This is the default when the variable is unset or empty.
+
+    Any other value is an error.
 
 man-examples-heading = EXAMPLES
 

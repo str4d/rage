@@ -284,6 +284,10 @@ impl Cli {
                     .paragraph(fl!("man-rage-plugins"))
                     .render(w)?;
 
+                ManpageSection::new(fl!("man-environment-heading"))
+                    .paragraph(fl!("man-env-pqc-required"))
+                    .render(w)?;
+
                 Examples([
                     Example::new(fl!("man-rage-example-single-pq"))
                         .cmd_out(
@@ -422,6 +426,10 @@ impl Cli {
                     a.long_help(fl!("man-rage-flag-identity-decrypt"))
                 }),
             |_, w| {
+                ManpageSection::new(fl!("man-environment-heading"))
+                    .paragraph(fl!("man-env-pqc-required"))
+                    .render(w)?;
+
                 Examples([
                     Example::new(fl!("man-mount-example-identity"))
                         .cmd("rage-mount -t tar -i key.txt encrypted.tar.age ./tmp"),

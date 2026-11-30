@@ -13,6 +13,7 @@ to 1.0.0 are beta releases.
 ### Added
 - Support for new native age recipient types:
   - `age::pq::{Identity, Recipient}`
+- `age::Decryptor::has_recipient_stanza_tag`
 
 ### Changed
 - MSRV is now 1.87.0.

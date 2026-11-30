@@ -16,6 +16,14 @@ to 1.0.0 are beta releases.
 - Support for new native age recipient types:
   - `age1pq1..`
 - `--pq` option to `rage-keygen`.
+- `AGE_PQC_REQUIRED` environment variable for `rage` and `rage-mount`, with the
+  following allowed values:
+  - `YES` requires post-quantum recipients for encryption (fail-closed), and
+    rejects files with recognized classic recipient stanzas on decryption
+    (fail-open on unknown stanza kinds).
+  - `ALLOW_ONLY_DECRYPT` applies only the encryption requirement.
+  - `ALLOW_INSECURE` (the default when unset or empty) does not apply any
+    requirements (the previous behaviour).
 
 ### Changed
 - MSRV is now 1.87.0.

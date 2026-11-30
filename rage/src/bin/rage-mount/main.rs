@@ -18,6 +18,9 @@ use std::io;
 use std::sync::mpsc;
 
 mod cli;
+#[allow(dead_code)]
+#[path = "../rage/pqc.rs"]
+mod pqc;
 mod tar;
 mod zip;
 
@@ -64,6 +67,8 @@ enum Error {
     MissingIdentities,
     MissingMountpoint,
     MissingType,
+    InvalidPqcRequired,
+    PostquantumRequired(&'static str),
     UnknownType(String),
 }
 
@@ -99,6 +104,10 @@ impl fmt::Debug for Error {
             },
             Error::IdentityRead(e) => write!(f, "{e}"),
             Error::Io(e) => write!(f, "{e}"),
+            Error::InvalidPqcRequired => wfl!(f, "err-invalid-pqc-required"),
+            Error::PostquantumRequired(stanza) => {
+                wfl!(f, "err-dec-pqc-required", stanza = stanza.to_string())
+            }
             Error::MissingFilename => wfl!(f, "err-mnt-missing-filename"),
             Error::MissingIdentities => {
                 wlnfl!(f, "err-dec-missing-identities")?;
@@ -188,6 +197,7 @@ fn main() -> Result<(), Error> {
     }
 
     let opts = cli::AgeMountOptions::parse();
+    let policy = pqc::PqcPolicy::from_env().map_err(|()| Error::InvalidPqcRequired)?;
 
     if opts.filename.is_empty() {
         return Err(Error::MissingFilename);
@@ -211,6 +221,11 @@ fn main() -> Result<(), Error> {
     let mut stdin_guard = StdinGuard::new(false);
 
     let decryptor = age::Decryptor::new_buffered(ArmoredReader::new(file))?;
+    if policy.require_decrypt() {
+        if let Some(tag) = pqc::classic_stanza(&decryptor) {
+            return Err(Error::PostquantumRequired(tag));
+        }
+    }
 
     if decryptor.is_scrypt() {
         match read_secret(&fl!("type-passphrase"), &fl!("prompt-passphrase"), None) {

@@ -23,6 +23,8 @@ mod error;
 
 mod i18n;
 
+mod pqc;
+
 #[macro_export]
 macro_rules! fl {
     ($message_id:literal) => {{
@@ -103,7 +105,7 @@ impl<R: io::Read, const N: usize> io::Read for ReadChecker<R, N> {
     }
 }
 
-fn encrypt(opts: AgeOptions) -> Result<(), error::EncryptError> {
+fn encrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::EncryptError> {
     if opts.plugin_name.is_some() {
         return Err(error::EncryptError::PluginNameFlag);
     }
@@ -188,7 +190,11 @@ fn encrypt(opts: AgeOptions) -> Result<(), error::EncryptError> {
             &mut stdin_guard,
         )?;
 
-        age::Encryptor::with_recipients(recipients.iter().map(|r| r.as_ref() as _))?
+        let checked: Vec<_> = recipients
+            .iter()
+            .map(|r| pqc::EncryptPolicy::new(policy, r.as_ref()))
+            .collect();
+        age::Encryptor::with_recipients(checked.iter().map(|r| r as &dyn age::Recipient))?
     };
 
     let mut output = encryptor.wrap_output(ArmoredWriter::wrap_output(output, format)?)?;
@@ -237,7 +243,7 @@ fn write_output<R: io::Read, W: io::Write>(
     Ok(())
 }
 
-fn decrypt(opts: AgeOptions) -> Result<(), error::DecryptError> {
+fn decrypt(opts: AgeOptions, policy: pqc::PqcPolicy) -> Result<(), error::DecryptError> {
     if opts.armor {
         return Err(error::DecryptError::ArmorFlag);
     }
@@ -308,6 +314,11 @@ fn decrypt(opts: AgeOptions) -> Result<(), error::DecryptError> {
     );
 
     let decryptor = age::Decryptor::new_buffered(ArmoredReader::new(input))?;
+    if policy.require_decrypt() {
+        if let Some(tag) = pqc::classic_stanza(&decryptor) {
+            return Err(error::DecryptError::PostquantumRequired(tag));
+        }
+    }
 
     if decryptor.is_scrypt() {
         if identities_were_provided {
@@ -385,6 +396,7 @@ fn main() -> Result<(), error::Error> {
     }
 
     let opts = AgeOptions::parse();
+    let policy = pqc::PqcPolicy::from_env().map_err(|()| error::Error::InvalidPqcRequired)?;
 
     if opts.encrypt && opts.decrypt {
         return Err(error::Error::MixedEncryptAndDecrypt);
@@ -406,8 +418,8 @@ fn main() -> Result<(), error::Error> {
     }
 
     if opts.decrypt {
-        decrypt(opts).map_err(error::Error::from)
+        decrypt(opts, policy).map_err(error::Error::from)
     } else {
-        encrypt(opts).map_err(error::Error::from)
+        encrypt(opts, policy).map_err(error::Error::from)
     }
 }

@@ -74,10 +74,12 @@ impl HeaderV1 {
         mac.verify(&self.mac)
     }
 
+    pub(crate) fn has_recipient_stanza_tag(&self, tag: &str) -> bool {
+        self.recipients.iter().any(|r| r.tag == tag)
+    }
+
     fn any_scrypt(&self) -> bool {
-        self.recipients
-            .iter()
-            .any(|r| r.tag == scrypt::SCRYPT_RECIPIENT_TAG)
+        self.has_recipient_stanza_tag(scrypt::SCRYPT_RECIPIENT_TAG)
     }
 
     /// Checks whether the header contains a single recipient of type `scrypt`.
