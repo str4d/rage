@@ -538,7 +538,7 @@ impl<R: Read + Seek> StreamReader<R> {
         match self.start {
             StartPos::Implicit(offset) => {
                 let current = self.inner.stream_position()?;
-                let start = current - offset;
+                let start = current - offset - self.encrypted_pos as u64;
 
                 // Cache the start for future calls.
                 self.start = StartPos::Explicit(start);
@@ -558,43 +558,34 @@ impl<R: Read + Seek> StreamReader<R> {
                 let cur_pos = self.inner.stream_position()?;
                 let cur_nonce = self.stream.nonce.0;
                 let ct_start = self.start()?;
-                let ct_end = self.inner.seek(SeekFrom::End(0))?;
-                let ct_len = ct_end - ct_start;
-
-                // Use ceiling division to determine the number of chunks.
-                let num_chunks = ct_len.div_ceil(ENCRYPTED_CHUNK_SIZE as u64);
-
-                // If we have no ciphertext data then there is no last chunk, which is
-                // invalid.
-                let non_last_chunks = num_chunks.checked_sub(1).ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Last chunk is invalid, stream might be truncated",
-                    )
-                })?;
-
-                // Authenticate the ciphertext length by checking that we can successfully
-                // decrypt the last chunk _as_ a last chunk.
-                let last_chunk_start = ct_start + (non_last_chunks * ENCRYPTED_CHUNK_SIZE as u64);
-                let mut last_chunk = Vec::with_capacity((ct_end - last_chunk_start) as usize);
-                self.inner.seek(SeekFrom::Start(last_chunk_start))?;
-                self.inner.read_to_end(&mut last_chunk)?;
-                self.stream.nonce.set_counter(non_last_chunks);
-                self.stream.decrypt_chunk(&last_chunk, true).map_err(|_| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Last chunk is invalid, stream might be truncated",
-                    )
-                })?;
-
-                // Now that we have authenticated the ciphertext length, we can use it to
-                // calculate the plaintext length.
-                let total_tag_size = num_chunks * TAG_SIZE as u64;
-                let pt_len = ct_len - total_tag_size;
-
-                // Return to the original position and restore the nonce.
-                self.inner.seek(SeekFrom::Start(cur_pos))?;
+                let measured = (|| -> io::Result<u64> {
+                    let ct_end = self.inner.seek(SeekFrom::End(0))?;
+                    let ct_len = ct_end - ct_start;
+                    let num_chunks = ct_len.div_ceil(ENCRYPTED_CHUNK_SIZE as u64);
+                    let non_last_chunks = num_chunks.checked_sub(1).ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "Last chunk is invalid, stream might be truncated",
+                        )
+                    })?;
+                    let last_chunk_start =
+                        ct_start + (non_last_chunks * ENCRYPTED_CHUNK_SIZE as u64);
+                    let mut last_chunk = Vec::with_capacity((ct_end - last_chunk_start) as usize);
+                    self.inner.seek(SeekFrom::Start(last_chunk_start))?;
+                    self.inner.read_to_end(&mut last_chunk)?;
+                    self.stream.nonce.set_counter(non_last_chunks);
+                    self.stream.decrypt_chunk(&last_chunk, true).map_err(|_| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "Last chunk is invalid, stream might be truncated",
+                        )
+                    })?;
+                    Ok(ct_len - num_chunks * TAG_SIZE as u64)
+                })();
+                // Preserve the reader state even if the last chunk is invalid.
                 self.stream.nonce = Nonce(cur_nonce);
+                self.inner.seek(SeekFrom::Start(cur_pos))?;
+                let pt_len = measured?;
 
                 // Cache the length for future calls.
                 self.plaintext_len = Some(pt_len);
@@ -641,17 +632,19 @@ impl<R: Read + Seek> Seek for StreamReader<R> {
         let target_chunk_index = target_pos / CHUNK_SIZE as u64;
         let target_chunk_offset = target_pos % CHUNK_SIZE as u64;
 
-        if target_chunk_index == cur_chunk_index {
+        if target_chunk_index == cur_chunk_index && self.chunk.is_some() {
             // We just need to reposition ourselves within the current chunk.
             self.cur_plaintext_pos = target_pos;
         } else {
-            // Clear the current chunk
-            self.chunk = None;
-
-            // Seek to the beginning of the target chunk
+            // Reposition even within the same chunk when no decrypted plaintext is held.
             self.inner.seek(SeekFrom::Start(
                 start + (target_chunk_index * ENCRYPTED_CHUNK_SIZE as u64),
             ))?;
+            if let StartPos::Implicit(offset) = &mut self.start {
+                *offset += self.encrypted_pos as u64;
+            }
+            self.chunk = None;
+            self.encrypted_pos = 0;
             self.stream.nonce.set_counter(target_chunk_index);
             self.cur_plaintext_pos = target_chunk_index * CHUNK_SIZE as u64;
 
@@ -669,7 +662,7 @@ impl<R: Read + Seek> Seek for StreamReader<R> {
             // To handle this edge case, when `target_pos` is a multiple of the chunk
             // size (i.e. this conditional branch), we compute the length of the
             // plaintext. This is cached, so the overhead should be minimal.
-            else if target_pos == self.len()? {
+            else if target_pos != 0 && target_pos == self.len()? {
                 self.stream
                     .nonce
                     .set_last(true)

@@ -994,28 +994,15 @@ impl<R: BufRead> ArmoredReader<R> {
 }
 
 impl<R: BufRead> Read for ArmoredReader<R> {
-    fn read(&mut self, mut buf: &mut [u8]) -> io::Result<usize> {
-        let buf_len = buf.len();
-
-        while !buf.is_empty() {
-            match self.fill_buf()? {
-                [] => break,
-                next => {
-                    let read = cmp::min(next.len(), buf.len());
-
-                    if next.len() < buf.len() {
-                        buf[..read].copy_from_slice(next);
-                    } else {
-                        buf.copy_from_slice(&next[..read]);
-                    }
-
-                    self.consume(read);
-                    buf = &mut buf[read..];
-                }
-            }
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
         }
 
-        Ok(buf_len - buf.len())
+        // Return the buffered bytes before attempting another fallible input read.
+        let read = self.fill_buf()?.read(buf)?;
+        self.consume(read);
+        Ok(read)
     }
 }
 
@@ -1200,32 +1187,15 @@ impl<R: AsyncBufRead + Unpin> AsyncRead for ArmoredReader<R> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context,
-        mut buf: &mut [u8],
+        buf: &mut [u8],
     ) -> Poll<Result<usize, Error>> {
-        let buf_len = buf.len();
-
-        while !buf.is_empty() {
-            match Pin::new(self.deref_mut()).poll_fill_buf(cx) {
-                Poll::Pending if buf_len > buf.len() => break,
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
-                Poll::Ready(Ok([])) => break,
-                Poll::Ready(Ok(next)) => {
-                    let read = cmp::min(next.len(), buf.len());
-
-                    if next.len() < buf.len() {
-                        buf[..read].copy_from_slice(next);
-                    } else {
-                        buf.copy_from_slice(&next[..read]);
-                    }
-
-                    Pin::new(self.deref_mut()).consume(read);
-                    buf = &mut buf[read..];
-                }
-            }
+        if buf.is_empty() {
+            return Poll::Ready(Ok(0));
         }
 
-        Poll::Ready(Ok(buf_len - buf.len()))
+        let read = ready!(self.as_mut().poll_fill_buf(cx))?.read(buf)?;
+        self.consume(read);
+        Poll::Ready(Ok(read))
     }
 }
 
@@ -1398,18 +1368,34 @@ mod tests {
             .unwrap()
             + first_line_end
             + 1;
-        let input = FailsAfterLine {
-            inner: std::io::BufReader::new(Cursor::new(armored)),
+        let input = || FailsAfterLine {
+            inner: Cursor::new(armored.as_slice()),
             fail_at: second_line_end as u64,
         };
-        let mut reader = ArmoredReader::new(input);
-        let mut first = [0; 1];
-        assert_eq!(reader.read(&mut first).unwrap(), 1);
-        assert_eq!(first[0], 42);
-        let mut output = [0; 192];
-        let read = reader.read(&mut output).unwrap();
-        assert_eq!(read, data.len() - 1);
-        assert_eq!(&output[..read], &data[1..]);
+
+        fn check_reads(data: &[u8], mut read: impl FnMut(&mut [u8]) -> std::io::Result<usize>) {
+            let mut first = [0; 1];
+            assert_eq!(read(&mut first).unwrap(), 1);
+            assert_eq!(first, data[..1]);
+            let mut output = [0; 192];
+            let n = read(&mut output).unwrap();
+            assert_eq!(&output[..n], &data[1..]);
+            assert_eq!(read(&mut []).unwrap(), 0);
+            assert_eq!(
+                read(&mut output).unwrap_err().kind(),
+                std::io::ErrorKind::Other
+            );
+        }
+
+        let mut reader = ArmoredReader::new(input());
+        check_reads(&data, |buf| reader.read(buf));
+
+        #[cfg(feature = "async")]
+        {
+            use futures::io::{AllowStdIo, AsyncReadExt};
+            let mut reader = ArmoredReader::from_async_reader(AllowStdIo::new(input()));
+            check_reads(&data, |buf| futures::executor::block_on(reader.read(buf)));
+        }
     }
 
     #[test]
