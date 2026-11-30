@@ -44,12 +44,18 @@ fn set_up_io(
     input: Option<String>,
     output: Option<String>,
     output_format: file_io::OutputFormat,
+    output_mode: u32,
 ) -> io::Result<(file_io::InputReader, file_io::OutputWriter)> {
     let input = file_io::InputReader::new(input)?;
 
     // Create an output to the user-requested location.
-    let output =
-        file_io::OutputWriter::new(output, true, output_format, 0o666, input.is_terminal())?;
+    let output = file_io::OutputWriter::new(
+        output,
+        true,
+        output_format,
+        output_mode,
+        input.is_terminal(),
+    )?;
 
     Ok((input, output))
 }
@@ -111,7 +117,7 @@ fn encrypt(opts: AgeOptions) -> Result<(), error::EncryptError> {
     #[cfg(not(unix))]
     let has_file_argument = opts.input.is_some();
 
-    let (input, output) = set_up_io(opts.input, opts.output, output_format)?;
+    let (input, output) = set_up_io(opts.input, opts.output, output_format, 0o666)?;
 
     let is_stdin = match input {
         file_io::InputReader::File(_) => false,
@@ -253,7 +259,12 @@ fn decrypt(opts: AgeOptions) -> Result<(), error::DecryptError> {
     #[cfg(not(unix))]
     let has_file_argument = opts.input.is_some();
 
-    let (input, output) = set_up_io(opts.input, opts.output, file_io::OutputFormat::Unknown)?;
+    let (input, output) = set_up_io(
+        opts.input,
+        opts.output,
+        file_io::OutputFormat::Unknown,
+        0o600,
+    )?;
 
     let is_stdin = match input {
         file_io::InputReader::File(_) => false,
