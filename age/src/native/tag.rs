@@ -132,14 +132,58 @@ impl crate::Recipient for Recipient {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::Recipient;
+    use std::collections::HashSet;
+
+    use age_core::primitives::bech32_encode;
+    use hpke::Serializable;
+    use p256::{PublicKey, elliptic_curve::sec1::ToSec1Point};
+
+    use super::{Kem, RECIPIENT_PREFIX, Recipient};
+    use crate::native::tagged_tests::{self, Scheme};
 
     pub(crate) const TEST_RECIPIENT: &str =
         "age1tag1qt8lw0ual6avlwmwatk888yqnmdamm7xfd0wak53ut6elz5c4swx2yqdj4e";
+
+    struct TestScheme;
+
+    impl Scheme for TestScheme {
+        type Kem = Kem;
+        type Recipient = Recipient;
+
+        const V1: (&'static str, &'static str) = ("p256tag", "age-encryption.org/p256tag");
+        const ENC_BYTES: usize = 65;
+        const UNRELATED_STANZA_TAG: &'static str = "X25519";
+
+        fn recipient(pk: &<Kem as hpke::Kem>::PublicKey) -> Recipient {
+            let compressed = PublicKey::from_sec1_bytes(&pk.to_bytes())
+                .unwrap()
+                .to_sec1_point(true);
+            bech32_encode(RECIPIENT_PREFIX, compressed.as_bytes())
+                .parse()
+                .unwrap()
+        }
+
+        fn serialized(recipient: &Recipient) -> Vec<u8> {
+            recipient.compressed.as_bytes().to_vec()
+        }
+
+        fn legacy_tag_input(serialized: &[u8]) -> &[u8] {
+            serialized
+        }
+
+        fn labels() -> HashSet<String> {
+            HashSet::new()
+        }
+    }
 
     #[test]
     fn recipient_encoding() {
         let recipient: Recipient = TEST_RECIPIENT.parse().unwrap();
         assert_eq!(recipient.to_string(), TEST_RECIPIENT);
+    }
+
+    #[test]
+    fn v1_recipient_and_test_identity() {
+        tagged_tests::v1_recipient_and_test_identity::<TestScheme>();
     }
 }

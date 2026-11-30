@@ -11,6 +11,9 @@ pub mod tagpq;
 #[cfg(feature = "legacy-decrypt")]
 pub mod x25519;
 
+#[cfg(test)]
+mod tagged_tests;
+
 // Keep the HRPs available for CLI dispatch even when a recipient type is disabled.
 #[cfg(any(feature = "legacy-decrypt", feature = "cli-common"))]
 pub(crate) const X25519_RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age");
