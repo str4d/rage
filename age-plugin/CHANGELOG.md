@@ -12,6 +12,9 @@ to 1.0.0 are beta releases.
 
 ### Changed
 - MSRV is now 1.87.0.
+- Best-effort zeroization has been added to the crate's own buffers in:
+  - `age_plugin::print_new_identity`
+  - `age_plugin::run_state_machine`
 
 ## [0.7.0] - 2026-07-13
 ### Changed

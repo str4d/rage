@@ -4,7 +4,7 @@
 //! implementations built around the `age-plugin` crate.
 
 use rand::RngExt;
-use secrecy::zeroize::Zeroize;
+use secrecy::zeroize::{Zeroize, Zeroizing};
 use std::env;
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -62,7 +62,7 @@ type UnidirResult<A, B, C, D, E> = io::Result<(
 pub struct Connection<R: Read, W: Write> {
     input: BufReader<R>,
     output: W,
-    buffer: String,
+    buffer: Zeroizing<String>,
     _working_dir: Option<tempfile::TempDir>,
 }
 
@@ -94,7 +94,7 @@ impl Connection<DebugReader<ChildStdout>, DebugWriter<ChildStdin>> {
         Ok(Connection {
             input,
             output,
-            buffer: String::new(),
+            buffer: Zeroizing::new(String::new()),
             _working_dir: Some(working_dir),
         })
     }
@@ -106,7 +106,7 @@ impl Connection<io::Stdin, io::Stdout> {
         Connection {
             input: BufReader::new(io::stdin()),
             output: io::stdout(),
-            buffer: String::new(),
+            buffer: Zeroizing::new(String::new()),
             _working_dir: None,
         }
     }
@@ -167,9 +167,13 @@ impl<R: Read, W: Write> Connection<R, W> {
         };
 
         // We are finished with any prior response.
-        let remainder = self.buffer.split_off(consumed);
-        self.buffer.zeroize();
-        self.buffer = remainder;
+        if consumed == self.buffer.len() {
+            self.buffer.zeroize();
+        } else {
+            let remainder = self.buffer.split_off(consumed);
+            self.buffer.zeroize();
+            *self.buffer = remainder;
+        }
 
         Ok(stanza)
     }
@@ -485,13 +489,13 @@ mod tests {
         let mut client_conn = Connection {
             input: BufReader::new(PipeReader::new(plugin_to_client.clone())),
             output: PipeWriter::new(client_to_plugin.clone()),
-            buffer: String::new(),
+            buffer: Zeroizing::new(String::new()),
             _working_dir: None,
         };
         let mut plugin_conn = Connection {
             input: BufReader::new(PipeReader::new(client_to_plugin)),
             output: PipeWriter::new(plugin_to_client),
-            buffer: String::new(),
+            buffer: Zeroizing::new(String::new()),
             _working_dir: None,
         };
 

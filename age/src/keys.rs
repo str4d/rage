@@ -6,6 +6,7 @@ use age_core::{
     secrecy::{ExposeSecret, SecretBox},
 };
 use rand::{Rng, rand_core::UnwrapErr, rngs::SysRng};
+use zeroize::Zeroizing;
 
 use crate::{
     error::DecryptError,
@@ -22,11 +23,10 @@ pub(crate) fn new_file_key() -> FileKey {
 }
 
 pub(crate) fn mac_key(file_key: &FileKey) -> HmacKey {
-    HmacKey(SecretBox::new(Box::new(hkdf(
-        &[],
-        HEADER_KEY_LABEL,
-        file_key.expose_secret(),
-    ))))
+    let key = Zeroizing::new(hkdf(&[], HEADER_KEY_LABEL, file_key.expose_secret()));
+    HmacKey(SecretBox::<[u8; 32]>::init_with_mut(|mac_key| {
+        mac_key.copy_from_slice(&*key)
+    }))
 }
 
 pub(crate) fn v1_payload_key(
@@ -38,7 +38,10 @@ pub(crate) fn v1_payload_key(
     header.verify_mac(mac_key(file_key))?;
 
     // Return the payload key
-    Ok(PayloadKey(
-        hkdf(nonce.as_ref(), PAYLOAD_KEY_LABEL, file_key.expose_secret()).into(),
-    ))
+    let key = Zeroizing::new(hkdf(
+        nonce.as_ref(),
+        PAYLOAD_KEY_LABEL,
+        file_key.expose_secret(),
+    ));
+    Ok(PayloadKey((*key).into()))
 }

@@ -15,7 +15,7 @@ use age_core::{
 };
 use subtle::ConstantTimeEq;
 use x25519_dalek::{PublicKey, StaticSecret};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(feature = "legacy")]
 use {
@@ -152,7 +152,11 @@ impl crate::Identity for Identity {
         salt[..32].copy_from_slice(epk.as_bytes());
         salt[32..].copy_from_slice(pk.as_bytes());
 
-        let enc_key = hkdf(&salt, X25519_RECIPIENT_KEY_LABEL, shared_secret.as_bytes());
+        let enc_key = Zeroizing::new(hkdf(
+            &salt,
+            X25519_RECIPIENT_KEY_LABEL,
+            shared_secret.as_bytes(),
+        ));
 
         // A failure to decrypt is non-fatal (we try to decrypt the recipient
         // stanza with other X25519 keys), because we cannot tell which key
@@ -250,7 +254,11 @@ impl crate::Recipient for Recipient {
         salt[..32].copy_from_slice(epk.as_bytes());
         salt[32..].copy_from_slice(self.0.as_bytes());
 
-        let enc_key = hkdf(&salt, X25519_RECIPIENT_KEY_LABEL, shared_secret.as_bytes());
+        let enc_key = Zeroizing::new(hkdf(
+            &salt,
+            X25519_RECIPIENT_KEY_LABEL,
+            shared_secret.as_bytes(),
+        ));
         let encrypted_file_key = aead_encrypt(&enc_key, file_key.expose_secret());
 
         let encoded_epk = BASE64_STANDARD_NO_PAD.encode(epk.as_bytes());

@@ -150,7 +150,7 @@ impl crate::Recipient for Recipient {
 
         let enc_key =
             scrypt(&inner_salt, self.log_n, self.passphrase.expose_secret()).expect("log_n < 64");
-        let encrypted_file_key = aead_encrypt(&enc_key, file_key.expose_secret());
+        let encrypted_file_key = aead_encrypt(enc_key.expose_secret(), file_key.expose_secret());
 
         let encoded_salt = BASE64_STANDARD_NO_PAD.encode(salt);
 
@@ -265,7 +265,7 @@ impl crate::Identity for Identity {
         // does not bypass any scrypt work, but that work can be precomputed in an online
         // oracle scenario.
         Some(
-            aead_decrypt(&enc_key, FILE_KEY_BYTES, &stanza.body)
+            aead_decrypt(enc_key.expose_secret(), FILE_KEY_BYTES, &stanza.body)
                 .map(|mut pt| {
                     // It's ours!
                     FileKey::init_with_mut(|file_key| {

@@ -11,6 +11,8 @@ to 1.0.0 are beta releases.
 ### Changed
 - MSRV is now 1.87.0.
 - Migrated to `chacha20poly1305 0.11`, `hpke 0.15`.
+- `age_core::plugin::Connection` now wipes its stanza-parsing buffer when the
+  connection is dropped, including after a read or parse error.
 - Unused implicit Cargo dependency features have been removed.
 
 ### Fixed
