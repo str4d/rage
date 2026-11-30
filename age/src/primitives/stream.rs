@@ -583,12 +583,19 @@ impl<R: Read + Seek> StreamReader<R> {
                     self.inner.seek(SeekFrom::Start(last_chunk_start))?;
                     self.inner.read_to_end(&mut last_chunk)?;
                     self.stream.nonce.set_counter(non_last_chunks);
-                    self.stream.decrypt_chunk(&last_chunk, true).map_err(|_| {
-                        io::Error::new(
+                    let last_plaintext =
+                        self.stream.decrypt_chunk(&last_chunk, true).map_err(|_| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "Last chunk is invalid, stream might be truncated",
+                            )
+                        })?;
+                    if num_chunks > 1 && last_plaintext.expose_secret().is_empty() {
+                        return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
-                            "Last chunk is invalid, stream might be truncated",
-                        )
-                    })?;
+                            crate::fl!("err-stream-last-chunk-empty"),
+                        ));
+                    }
                     Ok(ct_len - num_chunks * TAG_SIZE as u64)
                 })();
                 // Preserve the reader state even if the last chunk is invalid.
