@@ -1356,6 +1356,71 @@ mod tests {
     use futures_test::task::noop_context;
 
     #[test]
+    fn armored_flush_round_trip() {
+        let data = vec![0x42; 20_000];
+        let mut expected = ArmoredWriter::wrap_output(Vec::new(), Format::AsciiArmor).unwrap();
+        expected.write_all(&data).unwrap();
+        let expected = expected.finish().unwrap();
+
+        let mut writer = ArmoredWriter::wrap_output(Vec::new(), Format::AsciiArmor).unwrap();
+        writer.write_all(&data[..10_000]).unwrap();
+        writer.flush().unwrap();
+        writer.flush().unwrap();
+        writer.write_all(&data[10_000..]).unwrap();
+        let armored = writer.finish().unwrap();
+
+        assert_eq!(armored, expected, "flushing changed the armored output");
+        let mut decoded = vec![];
+        ArmoredReader::new(&armored[..])
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[cfg(feature = "async")]
+    #[test]
+    fn armored_async_flush_round_trip() {
+        let data = vec![0x42; 3_000];
+        let mut expected = ArmoredWriter::wrap_output(Vec::new(), Format::AsciiArmor).unwrap();
+        expected.write_all(&data).unwrap();
+        let expected = expected.finish().unwrap();
+
+        let mut armored = vec![];
+        {
+            let writer = ArmoredWriter::wrap_async_output(&mut armored, Format::AsciiArmor);
+            pin_mut!(writer);
+            let mut cx = noop_context();
+
+            for part in [&data[..1_500], &data[1_500..]] {
+                let mut remaining = part;
+                while !remaining.is_empty() {
+                    match writer.as_mut().poll_write(&mut cx, remaining) {
+                        Poll::Ready(Ok(written)) if written > 0 => {
+                            remaining = &remaining[written..]
+                        }
+                        other => panic!("Unexpected write result: {other:?}"),
+                    }
+                }
+                match writer.as_mut().poll_flush(&mut cx) {
+                    Poll::Ready(Ok(())) => (),
+                    other => panic!("Unexpected flush result: {other:?}"),
+                }
+            }
+            match writer.as_mut().poll_close(&mut cx) {
+                Poll::Ready(Ok(())) => (),
+                other => panic!("Unexpected close result: {other:?}"),
+            }
+        }
+
+        assert_eq!(armored, expected, "flushing changed the armored output");
+        let mut decoded = vec![];
+        ArmoredReader::new(&armored[..])
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
     fn armored_round_trip() {
         const MAX_LEN: usize = ARMORED_BYTES_PER_LINE * 50;
 
