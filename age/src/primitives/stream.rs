@@ -981,6 +981,27 @@ mod tests {
     }
 
     #[test]
+    fn seek_beyond_short_final_chunk_returns_eof() {
+        for data in &[&b""[..], &b"short"[..]] {
+            let mut encrypted = Vec::new();
+            let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+            writer.write_all(data).unwrap();
+            writer.finish().unwrap();
+
+            let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
+            for pos in [8, 9] {
+                assert_eq!(reader.seek(SeekFrom::Start(pos)).unwrap(), pos);
+                assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+            }
+
+            reader.seek(SeekFrom::Start(0)).unwrap();
+            let mut plaintext = Vec::new();
+            reader.read_to_end(&mut plaintext).unwrap();
+            assert_eq!(plaintext, *data);
+        }
+    }
+
+    #[test]
     fn stream_seeking() {
         let mut data = vec![0; 100 * 1024];
         for (i, b) in data.iter_mut().enumerate() {
