@@ -92,7 +92,6 @@ impl<W: Write> LineEndingWriter<W> {
 
     fn flush_buffered(&mut self) -> io::Result<()> {
         self.inner.write_all(&self.buf)?;
-        self.total_written += self.buf.len();
         self.buf.clear();
         Ok(())
     }
