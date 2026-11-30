@@ -802,6 +802,26 @@ mod tests {
     }
 
     #[test]
+    fn seek_from_end_rejects_empty_last_chunk_after_full_chunk() {
+        let mut stream = Stream::new(PayloadKey([7; 32].into()));
+        let mut encrypted = stream.encrypt_chunk(&vec![42; CHUNK_SIZE], false).unwrap();
+        encrypted.extend_from_slice(&stream.encrypt_chunk(&[], true).unwrap());
+
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
+        assert_eq!(
+            reader.seek(SeekFrom::End(0)).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut empty = Vec::new();
+        Stream::encrypt(PayloadKey([7; 32].into()), &mut empty)
+            .finish()
+            .unwrap();
+        let mut empty_reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(empty));
+        assert_eq!(empty_reader.seek(SeekFrom::End(0)).unwrap(), 0);
+    }
+
+    #[test]
     fn stream_round_trip_short() {
         stream_round_trip(&[42; 1024]);
     }
