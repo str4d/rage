@@ -466,6 +466,9 @@ impl<R> StreamReader<R> {
         let chunk = self.chunk.as_ref().unwrap();
         let cur_chunk_offset = self.cur_plaintext_pos as usize % CHUNK_SIZE;
 
+        if cur_chunk_offset >= chunk.expose_secret().len() {
+            return 0;
+        }
         let to_read = cmp::min(chunk.expose_secret().len() - cur_chunk_offset, buf.len());
 
         buf[..to_read]
@@ -480,8 +483,8 @@ impl<R> StreamReader<R> {
     }
 }
 
-impl<R: Read> Read for StreamReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+impl<R: Read> StreamReader<R> {
+    fn ensure_chunk_loaded(&mut self) -> io::Result<()> {
         if self.chunk.is_none() {
             while self.encrypted_pos < ENCRYPTED_CHUNK_SIZE {
                 match self
@@ -498,7 +501,13 @@ impl<R: Read> Read for StreamReader<R> {
             }
             self.decrypt_chunk()?;
         }
+        Ok(())
+    }
+}
 
+impl<R: Read> Read for StreamReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.ensure_chunk_loaded()?;
         Ok(self.read_from_chunk(buf))
     }
 }
@@ -648,10 +657,11 @@ impl<R: Read + Seek> Seek for StreamReader<R> {
             self.stream.nonce.set_counter(target_chunk_index);
             self.cur_plaintext_pos = target_chunk_index * CHUNK_SIZE as u64;
 
-            // Read and drop bytes from the chunk to reach the target position.
             if target_chunk_offset > 0 {
-                let mut to_drop = vec![0; target_chunk_offset as usize];
-                self.read_exact(&mut to_drop)?;
+                // Authenticate and cache the chunk, but allow the logical position
+                // to extend past the end of a short (or empty) final chunk.
+                self.ensure_chunk_loaded()?;
+                self.cur_plaintext_pos = target_pos;
             }
             // We need to handle the edge case where the last chunk is not short, and
             // `target_pos == self.len()` (so `target_chunk_index` points to the chunk
