@@ -25,6 +25,12 @@ to 1.0.0 are beta releases.
 - MSRV is now 1.87.0.
 - Migrated to `base64 0.23`, `chacha20poly1305 0.11`, `curve25519-dalek 5`,
   `hmac 0.13`, `rand 0.10`, `rsa 0.10`.
+- `age::tag::Recipient` now produces `p256tagv2` stanzas instead of `p256tag`.
+- `age::tagpq::Recipient` now produces `mlkem768p256tagv2` stanzas instead of
+  `mlkem768p256tag`.
+- Identity implementations that only recognise the previous `p256tag` and
+  `mlkem768p256tag` stanzas ignore the new ones, and need to be updated to
+  decrypt files produced after this change.
 - The following APIs are now gated behind the new feature flags. Crate users
   that set `default-features = false` need to enable the corresponding flag to
   keep using them:

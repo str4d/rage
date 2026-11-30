@@ -28,6 +28,11 @@ to 1.0.0 are beta releases.
 ### Changed
 - MSRV is now 1.87.0.
 - MSRV for `rage-mount` (behind the `mount` feature flag) is now 1.88.0.
+- `age1tag1..` and `age1tagpq1..` recipients now produce version 2 tagged
+  stanzas (`p256tagv2` and `mlkem768p256tagv2`). Files encrypted to these
+  recipients can only be decrypted by identities that support the new stanzas;
+  plugins that only recognise the previous `p256tag` and `mlkem768p256tag`
+  stanzas need to be updated.
 - Invalid native `pq`, `tag`, and `tagpq` recipients are now reported as errors
   instead of being passed to an external plugin with the same name.
 - `rage-keygen` now generates hybrid post-quantum keys by default. The prior
