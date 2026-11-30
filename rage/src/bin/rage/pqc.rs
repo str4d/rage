@@ -106,21 +106,18 @@ mod tests {
     }
 
     #[test]
-    fn scrypt_recipient_fails_the_real_postquantum_label_check() {
-        crate::i18n::load_languages(&["en-US".parse().unwrap()]);
+    fn scrypt_passes_the_postquantum_check_and_retains_a_fresh_label() {
         let mut recipient =
             age::scrypt::Recipient::new(age::secrecy::SecretString::from("passphrase".to_owned()));
         recipient.set_work_factor(1);
         let file_key = FileKey::new(Box::new([0; age_core::format::FILE_KEY_BYTES]));
         let required = EncryptPolicy::new(PqcPolicy::Required, &recipient);
 
-        let err = required.wrap_file_key(&file_key).err().unwrap().to_string();
-        assert!(err.contains("AGE_PQC_REQUIRED"), "{err}");
-        assert!(!err.contains("{$recipient}"), "{err}");
-        assert!(!err.contains("passphrase"), "{err}");
-
-        let allowed = EncryptPolicy::new(PqcPolicy::AllowInsecure, &recipient);
-        let (_, labels) = allowed.wrap_file_key(&file_key).unwrap();
-        assert!(!labels.contains("postquantum"));
+        let (_, first) = required.wrap_file_key(&file_key).unwrap();
+        let (_, second) = required.wrap_file_key(&file_key).unwrap();
+        assert!(first.contains("postquantum") && second.contains("postquantum"));
+        assert_eq!(first.len(), 2);
+        assert_eq!(second.len(), 2);
+        assert_ne!(first, second);
     }
 }

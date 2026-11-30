@@ -1,7 +1,6 @@
 //! The "scrypt" passphrase-based recipient type, native to age.
 
 use std::collections::HashSet;
-use std::iter;
 use std::time::Duration;
 
 use age_core::{
@@ -155,7 +154,8 @@ impl crate::Recipient for Recipient {
 
         let encoded_salt = BASE64_STANDARD_NO_PAD.encode(salt);
 
-        let label = Alphanumeric.sample_string(&mut rng, 32);
+        let mut labels = super::label_pq_only();
+        labels.insert(Alphanumeric.sample_string(&mut rng, 32));
 
         Ok((
             vec![Stanza {
@@ -163,7 +163,7 @@ impl crate::Recipient for Recipient {
                 args: vec![encoded_salt, format!("{}", self.log_n)],
                 body: encrypted_file_key,
             }],
-            iter::once(label).collect(),
+            labels,
         ))
     }
 }
