@@ -46,7 +46,7 @@ pub(crate) struct AgeOptions {
     #[arg(help = fl!("keygen-help-flag-convert"))]
     pub(crate) convert: bool,
 
-    #[arg(action = ArgAction::Set, long)]
+    #[arg(action = ArgAction::Set, long, conflicts_with = "convert")]
     #[arg(num_args = 0..=1)]
     #[arg(require_equals = true)]
     #[arg(default_missing_value = "true")]
