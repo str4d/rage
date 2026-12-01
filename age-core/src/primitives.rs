@@ -5,9 +5,10 @@ use core::fmt;
 use bech32::primitives::decode::CheckedHrpstring;
 use chacha20poly1305::{
     ChaCha20Poly1305,
-    aead::{self, Aead, AeadCore, KeyInit, common::typenum::Unsigned},
+    aead::{self, Aead, AeadCore, AeadInOut, KeyInit, common::typenum::Unsigned},
 };
 use hkdf::Hkdf;
+use secrecy::{ExposeSecretMut, SecretSlice};
 use sha2::Sha256;
 
 /// `encrypt[key](plaintext)` - encrypts a message with a one-time key.
@@ -34,26 +35,43 @@ pub fn aead_decrypt(
     key: &[u8; 32],
     size: usize,
     ciphertext: &[u8],
-) -> Result<Vec<u8>, aead::Error> {
-    if ciphertext.len() != size + <ChaCha20Poly1305 as AeadCore>::TagSize::to_usize() {
+) -> Result<SecretSlice<u8>, aead::Error> {
+    const TAG_LEN: usize = <ChaCha20Poly1305 as AeadCore>::TagSize::USIZE;
+    let (encrypted, tag) = ciphertext
+        .split_last_chunk::<TAG_LEN>()
+        .ok_or(aead::Error)?;
+    if encrypted.len() != size {
         return Err(aead::Error);
     }
 
+    let mut plaintext = SecretSlice::from(encrypted.to_vec());
     let c = ChaCha20Poly1305::new(key.into());
-    c.decrypt(&[0; 12].into(), ciphertext)
+    c.decrypt_inout_detached(
+        &[0; 12].into(),
+        &[],
+        plaintext.expose_secret_mut().into(),
+        tag.into(),
+    )?;
+    Ok(plaintext)
 }
 
 /// `HKDF[salt, label](key, 32)`
 ///
-/// HKDF from [RFC 5869] with SHA-256.
+/// HKDF from [RFC 5869] with SHA-256. Use [`hkdf_into`] to derive the key directly
+/// into storage that will be wiped on drop.
 ///
 /// [RFC 5869]: https://tools.ietf.org/html/rfc5869
 pub fn hkdf(salt: &[u8], label: &[u8], ikm: &[u8]) -> [u8; 32] {
     let mut okm = [0; 32];
-    Hkdf::<Sha256>::new(Some(salt), ikm)
-        .expand(label, &mut okm)
-        .expect("okm is the correct length");
+    hkdf_into(salt, label, ikm, &mut okm);
     okm
+}
+
+/// Derives the same 32-byte key as [`hkdf()`], writing directly into `out`.
+pub fn hkdf_into(salt: &[u8], label: &[u8], ikm: &[u8], out: &mut [u8; 32]) {
+    Hkdf::<Sha256>::new(Some(salt), ikm)
+        .expand(label, out)
+        .expect("out is the correct length");
 }
 
 /// The bech32 checksum algorithm, defined in [BIP-173].
@@ -180,21 +198,32 @@ pub fn hpke_open<Kem: hpke::Kem>(
     sk_recip: &Kem::PrivateKey,
     info: &[u8],
     ciphertext: &[u8],
-) -> Result<Vec<u8>, hpke::HpkeError> {
-    hpke::single_shot_open::<hpke::aead::ChaCha20Poly1305, hpke::kdf::HkdfSha256, Kem>(
+) -> Result<SecretSlice<u8>, hpke::HpkeError> {
+    use hpke::{Deserializable, Serializable, aead::AeadTag};
+
+    type A = hpke::aead::ChaCha20Poly1305;
+    const TAG_LEN: usize = <AeadTag<A> as Serializable>::OutputSize::USIZE;
+    let (encrypted, tag) = ciphertext
+        .split_last_chunk::<TAG_LEN>()
+        .ok_or(hpke::HpkeError::OpenError)?;
+    let mut plaintext = SecretSlice::from(encrypted.to_vec());
+    hpke::single_shot_open_inout_detached::<A, hpke::kdf::HkdfSha256, Kem>(
         &hpke::OpModeR::Base,
         sk_recip,
         encapped_key,
         info,
-        ciphertext,
+        plaintext.expose_secret_mut().into(),
         &[],
-    )
+        &AeadTag::<A>::from_bytes(tag)?,
+    )?;
+    Ok(plaintext)
 }
 
 #[cfg(test)]
 mod tests {
     use hpke::Kem;
     use rand::{rand_core::UnwrapErr, rngs::SysRng};
+    use secrecy::ExposeSecret;
 
     use super::{aead_decrypt, aead_encrypt, bech32_decode, bech32_encode, hpke_open, hpke_seal};
 
@@ -202,9 +231,33 @@ mod tests {
     fn aead_round_trip() {
         let key = [14; 32];
         let plaintext = b"12345678";
-        let encrypted = aead_encrypt(&key, plaintext);
+        let mut encrypted = aead_encrypt(&key, plaintext);
         let decrypted = aead_decrypt(&key, plaintext.len(), &encrypted).unwrap();
-        assert_eq!(decrypted, plaintext);
+        assert_eq!(decrypted.expose_secret(), plaintext);
+        assert!(aead_decrypt(&key, plaintext.len() + 1, &encrypted).is_err());
+        let tag = &encrypted[plaintext.len()..];
+        assert!(aead_decrypt(&key, 0, &tag[1..]).is_err());
+        *encrypted.last_mut().unwrap() ^= 1;
+        assert!(aead_decrypt(&key, plaintext.len(), &encrypted).is_err());
+    }
+
+    #[test]
+    fn hkdf_into_known_answer() {
+        // First 32 output bytes of RFC 5869, Appendix A.1.
+        let salt: [u8; 13] = core::array::from_fn(|i| i as u8);
+        let info: [u8; 10] = core::array::from_fn(|i| 0xf0 + i as u8);
+        let ikm = [0x0b; 22];
+        let mut out = [0; 32];
+        super::hkdf_into(&salt, &info, &ikm, &mut out);
+        assert_eq!(
+            out,
+            [
+                0x3c, 0xb2, 0x5f, 0x25, 0xfa, 0xac, 0xd5, 0x7a, 0x90, 0x43, 0x4f, 0x64, 0xd0, 0x36,
+                0x2f, 0x2a, 0x2d, 0x2d, 0x0a, 0x90, 0xcf, 0x1a, 0x5a, 0x4c, 0x5d, 0xb0, 0x2d, 0x56,
+                0xec, 0xc4, 0xc5, 0xbf,
+            ]
+        );
+        assert_eq!(super::hkdf(&salt, &info, &ikm), out);
     }
 
     #[test]
@@ -266,9 +319,17 @@ mod tests {
         let info = b"foobar";
         let plaintext = b"12345678";
 
-        let (encapped_key, ciphertext) = hpke_seal::<Kem, _>(&pk_recip, info, plaintext, &mut rng);
+        let (encapped_key, mut ciphertext) =
+            hpke_seal::<Kem, _>(&pk_recip, info, plaintext, &mut rng);
         let decrypted = hpke_open::<Kem>(&encapped_key, &sk_recip, info, &ciphertext).unwrap();
-
-        assert_eq!(decrypted, plaintext);
+        assert_eq!(decrypted.expose_secret(), plaintext);
+        *ciphertext.last_mut().unwrap() ^= 1;
+        let tag = &ciphertext[plaintext.len()..];
+        for invalid in [&ciphertext[..], &tag[1..]] {
+            assert!(matches!(
+                hpke_open::<Kem>(&encapped_key, &sk_recip, info, invalid),
+                Err(hpke::HpkeError::OpenError)
+            ));
+        }
     }
 }

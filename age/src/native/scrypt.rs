@@ -15,7 +15,6 @@ use rand::{
     rand_core::UnwrapErr,
     rngs::SysRng,
 };
-use zeroize::Zeroize;
 
 use crate::{
     error::{DecryptError, EncryptError},
@@ -266,12 +265,8 @@ impl crate::Identity for Identity {
         // oracle scenario.
         Some(
             aead_decrypt(enc_key.expose_secret(), FILE_KEY_BYTES, &stanza.body)
-                .map(|mut pt| {
-                    // It's ours!
-                    FileKey::init_with_mut(|file_key| {
-                        file_key.copy_from_slice(&pt);
-                        pt.zeroize();
-                    })
+                .map(|pt| {
+                    FileKey::init_with_mut(|file_key| file_key.copy_from_slice(pt.expose_secret()))
                 })
                 .map_err(DecryptError::from),
         )

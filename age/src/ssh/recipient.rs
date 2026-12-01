@@ -10,7 +10,7 @@ use curve25519_dalek::edwards::EdwardsPoint;
 use {
     age_core::{
         format::{FileKey, Stanza},
-        primitives::{aead_encrypt, hkdf},
+        primitives::{aead_encrypt, hkdf_into},
         secrecy::ExposeSecret,
     },
     base64::prelude::BASE64_STANDARD_NO_PAD,
@@ -183,8 +183,13 @@ impl crate::Recipient for Recipient {
                 let esk = EphemeralSecret::random_from_rng(&mut rng);
                 let epk: X25519PublicKey = (&esk).into();
 
-                let tweak_bytes =
-                    Zeroizing::new(hkdf(ssh_key, SSH_ED25519_RECIPIENT_KEY_LABEL, &[]));
+                let mut tweak_bytes = Zeroizing::new([0; 32]);
+                hkdf_into(
+                    ssh_key,
+                    SSH_ED25519_RECIPIENT_KEY_LABEL,
+                    &[],
+                    &mut tweak_bytes,
+                );
                 let tweak = StaticSecret::from(*tweak_bytes);
                 let shared_secret =
                     tweak.diffie_hellman(&(*esk.diffie_hellman(&pk).as_bytes()).into());
@@ -193,11 +198,13 @@ impl crate::Recipient for Recipient {
                 salt[..32].copy_from_slice(epk.as_bytes());
                 salt[32..].copy_from_slice(pk.as_bytes());
 
-                let enc_key = Zeroizing::new(hkdf(
+                let mut enc_key = Zeroizing::new([0; 32]);
+                hkdf_into(
                     &salt,
                     SSH_ED25519_RECIPIENT_KEY_LABEL,
                     shared_secret.as_bytes(),
-                ));
+                    &mut enc_key,
+                );
                 let encrypted_file_key = aead_encrypt(&enc_key, file_key.expose_secret());
 
                 let encoded_tag = BASE64_STANDARD_NO_PAD.encode(ssh_tag(ssh_key));

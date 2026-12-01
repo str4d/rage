@@ -130,11 +130,9 @@ impl crate::Identity for Identity {
             // `hpke` exposes errors from these two sub-methods with separate variant, so
             // we can implement this distinction even while calling `OpenBase`.
             Err(hpke::HpkeError::DecapError) => Some(Err(DecryptError::InvalidHeader)),
-            res => res.ok().map(|mut pt| {
-                // It's ours!
+            res => res.ok().map(|pt| {
                 Ok(FileKey::init_with_mut(|file_key| {
-                    file_key.copy_from_slice(&pt);
-                    pt.zeroize();
+                    file_key.copy_from_slice(pt.expose_secret())
                 }))
             }),
         }

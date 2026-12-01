@@ -1,6 +1,6 @@
 use age_core::{
     format::{FILE_KEY_BYTES, FileKey, Stanza},
-    primitives::{aead_decrypt, hkdf},
+    primitives::{aead_decrypt, hkdf_into},
     secrecy::{ExposeSecret, SecretBox},
 };
 use nom::{
@@ -115,8 +115,13 @@ impl UnencryptedKey {
                 };
                 let pk = X25519PublicKey::from(&sk);
 
-                let tweak_bytes =
-                    Zeroizing::new(hkdf(ssh_key, SSH_ED25519_RECIPIENT_KEY_LABEL, &[]));
+                let mut tweak_bytes = Zeroizing::new([0; 32]);
+                hkdf_into(
+                    ssh_key,
+                    SSH_ED25519_RECIPIENT_KEY_LABEL,
+                    &[],
+                    &mut tweak_bytes,
+                );
                 let tweak = StaticSecret::from(*tweak_bytes);
                 let shared_secret = tweak
                     .diffie_hellman(&X25519PublicKey::from(*sk.diffie_hellman(&epk).as_bytes()));
@@ -125,22 +130,22 @@ impl UnencryptedKey {
                 salt[..32].copy_from_slice(epk.as_bytes());
                 salt[32..].copy_from_slice(pk.as_bytes());
 
-                let enc_key = Zeroizing::new(hkdf(
+                let mut enc_key = Zeroizing::new([0; 32]);
+                hkdf_into(
                     &salt,
                     SSH_ED25519_RECIPIENT_KEY_LABEL,
                     shared_secret.as_bytes(),
-                ));
+                    &mut enc_key,
+                );
 
                 // A failure to decrypt is fatal, because we assume that we won't
                 // encounter 32-bit collisions on the key tag embedded in the header.
                 Some(
                     aead_decrypt(&enc_key, FILE_KEY_BYTES, &stanza.body)
                         .map_err(DecryptError::from)
-                        .map(|mut pt| {
-                            // It's ours!
+                        .map(|pt| {
                             FileKey::init_with_mut(|file_key| {
-                                file_key.copy_from_slice(&pt);
-                                pt.zeroize();
+                                file_key.copy_from_slice(pt.expose_secret())
                             })
                         }),
                 )
