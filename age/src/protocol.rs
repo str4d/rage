@@ -351,6 +351,7 @@ impl<R: AsyncBufRead + Unpin> Decryptor<R> {
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // Test decryption and encryption with existing classic and SSH keys.
 mod tests {
     use std::collections::HashSet;
     use std::io::{BufReader, Read, Write};

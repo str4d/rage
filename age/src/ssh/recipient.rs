@@ -36,6 +36,15 @@ use crate::{
 };
 
 /// A key that can be used to encrypt a file to a recipient.
+///
+/// SSH recipients are not safe against future cryptographically-relevant quantum
+/// computers. Use [`pq::Recipient`] for new encryption.
+///
+/// [`pq::Recipient`]: crate::pq::Recipient
+#[deprecated(
+    since = "0.13.0",
+    note = "SSH recipients are not safe against future cryptographically-relevant quantum computers. Use age::pq::Recipient for new encryption; keep existing recipients for compatibility."
+)]
 #[derive(Clone, Debug)]
 pub enum Recipient {
     /// An ssh-rsa public key.

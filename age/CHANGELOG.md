@@ -22,6 +22,15 @@ to 1.0.0 are beta releases.
 - `age::scrypt::Recipient` now returns the `postquantum` label in its label set.
   It still cannot be combined with other recipients.
 
+### Deprecated
+- `age::x25519` encryption:
+  - `x25519::Identity::generate` (use `age::pq::Identity::generate` instead).
+  - `x25519::Recipient`
+- `age::tag` encryption:
+  - `tag::Recipient` (use `age::tagpq::Recipient` instead).
+- `age::ssh` encryption:
+  - `ssh::Recipient` (use `age::pq` instead).
+
 ## [0.11.5, 0.12.1] - 2026-07-14
 ### Fixed
 - `age::armor::ArmoredReader`:

@@ -1,5 +1,8 @@
 //! The "tag" recipient type, native to age.
 
+// This module implements the deprecated classic tagged recipient for existing keys.
+#![allow(deprecated)]
+
 use std::collections::HashSet;
 use std::fmt;
 
@@ -31,6 +34,13 @@ type Kem = hpke::kem::DhP256HkdfSha256;
 /// With knowledge of the recipient, it is possible to check if a stanza was addressed to
 /// a specific recipient before attempting decryption. This offers less privacy than the
 /// untagged recipient types.
+///
+/// Use [`crate::tagpq::Recipient`] for new tagged recipients; parse existing classic
+/// tagged recipients when compatibility is required.
+#[deprecated(
+    since = "0.13.0",
+    note = "Classic tagged recipients are not safe against future cryptographically-relevant quantum computers. Use age::tagpq::Recipient for new tagged recipients; keep existing recipients for compatibility."
+)]
 #[derive(Clone, PartialEq, Eq)]
 pub struct Recipient {
     /// Compressed encoding of the recipient public key.

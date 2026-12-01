@@ -73,6 +73,7 @@ pub fn decrypt(identity: &impl Identity, ciphertext: &[u8]) -> Result<Vec<u8>, D
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // Cover the classic-key compatibility APIs.
 mod tests {
     use super::{decrypt, encrypt};
     use crate::{pq, x25519};

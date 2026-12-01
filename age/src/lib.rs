@@ -8,15 +8,16 @@
 //! There are several ways to use these:
 //! - For most cases (including programmatic usage):
 //!   - Use [`Encryptor::with_recipients`] with a compatible set of recipients:
-//!     - Classic: [`x25519::Recipient`] and/or [`tag::Recipient`].
-//!     - Post-quantum: [`pq::Recipient`] and/or [`tagpq::Recipient`].
+//!     - Post-quantum: [`pq::Recipient`] and/or [`tagpq::Recipient`] for new keys.
+//!     - Classic: [`x25519::Recipient`] and/or [`tag::Recipient`] only for existing keys.
 //!   - Use [`Decryptor`] with [`pq::Identity`] and/or [`x25519::Identity`].
 //! - For passphrase-based encryption and decryption, use [`scrypt::Recipient`] and
 //!   [`scrypt::Identity`], or the helper method [`Encryptor::with_user_passphrase`].
 //!   These should only be used with passphrases that were provided by (or generated for)
 //!   a human.
-//! - For compatibility with existing SSH keys, enable the `ssh` feature flag, and use
-//!   [`ssh::Recipient`] and [`ssh::Identity`].
+//! - For compatibility with existing SSH keys, enable the `ssh` feature flag and use
+//!   [`ssh::Identity`] to decrypt files. [`ssh::Recipient`] is deprecated for encryption;
+//!   use post-quantum keys for new encryption.
 //!
 //! Age-encrypted files are binary and non-malleable. To encode them as text, use the
 //! wrapping readers and writers in the [`armor`] module, behind the `armor` feature flag.

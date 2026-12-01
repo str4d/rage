@@ -63,6 +63,7 @@ fn generate(pq: bool, mut output: file_io::OutputWriter) -> io::Result<()> {
         let pk = sk.to_public();
         (sk.to_string(), pk.to_string())
     } else {
+        #[allow(deprecated)]
         let sk = age::x25519::Identity::generate();
         let pk = sk.to_public();
         (sk.to_string(), pk.to_string())

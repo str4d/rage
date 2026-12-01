@@ -26,6 +26,7 @@ const RECIPIENT_FILE_SIZE_LIMIT: usize = 1 << 24; // 16 MiB
 /// case is for handling SSH recipient types that may occur in files we want to be able to
 /// parse, but that we do not directly support.
 #[cfg(feature = "ssh")]
+#[allow(deprecated)] // Keep parsing existing SSH recipients.
 fn parse_ssh_recipient<F, G>(
     parser: F,
     invalid: G,
@@ -53,6 +54,7 @@ where
 }
 
 /// Parses a recipient from a string.
+#[allow(deprecated)] // Accept classic and SSH recipients in existing recipient files.
 fn parse_recipient(
     _filename: &str,
     s: String,
@@ -189,6 +191,7 @@ pub fn read_recipients(
         },
         #[cfg(feature = "ssh")]
         |recipients, filename, identity| {
+            #[allow(deprecated)] // Derive a recipient from an existing SSH identity.
             let recipient = parse_ssh_recipient(
                 || ssh::Recipient::try_from(identity),
                 || Err(ReadError::InvalidRecipient(filename.to_owned())),

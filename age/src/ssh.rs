@@ -1,11 +1,15 @@
 //! The "ssh-rsa" and "ssh-ed25519" recipient types, which allow reusing existing SSH keys
 //! for encryption with age-encryption.org/v1.
 //!
-//! These recipient types should only be used for compatibility with existing keys, and
-//! native keys should be preferred otherwise.
+//! These recipient types are deprecated for encryption and should only be used for
+//! compatibility with existing keys. For new encryption, generate [`crate::pq::Identity`]
+//! keys and use the corresponding [`crate::pq::Recipient`] instead.
 //!
 //! Note that these recipient types are not anonymous: the encrypted message will include
 //! a short 32-bit ID of the public key.
+
+// The SSH implementation and its tests remain available for existing keys.
+#![allow(deprecated)]
 
 use aes::{Aes128, Aes192, Aes256};
 use aes_gcm::{AeadCore, Aes256Gcm};

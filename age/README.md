@@ -37,8 +37,8 @@ See the [documentation](https://docs.rs/age) for examples.
 
 - `cli-common` enables common helper functions for building age CLI tools.
 
-- `ssh` enables the `age::ssh` module, which allows for reusing existing SSH key
-  files for age encryption.
+- `ssh` enables the `age::ssh` module, which allows for decrypting with existing SSH
+  identity files. `age::ssh::Recipient` is deprecated for encryption.
 
 - `web-sys` enables calculating the work factor for passphrase encryption with the
   [Performance timer](https://developer.mozilla.org/en-US/docs/Web/API/Performance)

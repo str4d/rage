@@ -1,5 +1,8 @@
 //! The classic recipient type, native to age.
 
+// This module implements the deprecated classic recipient for existing keys.
+#![allow(deprecated)]
+
 use std::collections::HashSet;
 use std::fmt;
 
@@ -68,6 +71,10 @@ impl std::str::FromStr for Identity {
 
 impl Identity {
     /// Generates a new secret key.
+    #[deprecated(
+        since = "0.13.0",
+        note = "This identity is not safe against future cryptographically-relevant quantum computers. Use age::pq::Identity::generate() instead."
+    )]
     pub fn generate() -> Self {
         let mut rng = UnwrapErr(SysRng);
         Identity(StaticSecret::random_from_rng(&mut rng))
@@ -86,7 +93,10 @@ impl Identity {
         ret
     }
 
-    /// Returns the recipient key for this secret key.
+    /// Returns the classic recipient key for this secret key.
+    ///
+    /// This key cannot be converted into a post-quantum identity. Generate a new
+    /// [`crate::pq::Identity`] instead for post-quantum encryption.
     pub fn to_public(&self) -> Recipient {
         Recipient((&self.0).into())
     }
@@ -158,6 +168,10 @@ impl crate::Identity for Identity {
 /// age-encrypted file alone if it is encrypted to a certain recipient.
 ///
 /// [pq::Recipient]: crate::pq::Recipient
+#[deprecated(
+    since = "0.13.0",
+    note = "Classic X25519 recipients are not safe against future cryptographically-relevant quantum computers. Use age::pq::Recipient for new recipients; keep existing recipients for compatibility."
+)]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Recipient(PublicKey);
 

@@ -223,6 +223,7 @@ impl<R: io::Read, C: Callbacks> crate::Identity for Identity<R, C> {
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // Cover encrypted identities using existing classic recipients.
 mod tests {
     use std::sync::{Arc, Mutex};
 
