@@ -112,23 +112,24 @@ criterion-cycles-per-byte = "0.6"
 [features]
 default = ["legacy"]
 armor = []
-async = ["futures", "memchr"]
-cli-common = ["console", "is-terminal", "pinentry", "rpassword"]
+async = ["dep:futures", "dep:memchr"]
+cli-common = ["dep:console", "dep:is-terminal", "dep:pinentry", "dep:rpassword"]
 legacy = ["legacy-decrypt"]
 legacy-decrypt = []
-plugin = ["age-core/plugin", "which", "wsl"]
+plugin = ["age-core/plugin", "dep:which", "dep:wsl"]
 ssh = [
-    "aes",
-    "aes-gcm",
-    "base64ct",
-    "bcrypt-pbkdf",
-    "cbc",
-    "ctr",
-    "curve25519-dalek",
-    "num-traits",
-    "rsa",
+    "dep:aes",
+    "dep:aes-gcm",
+    "dep:base64ct",
+    "dep:bcrypt-pbkdf",
+    "dep:cbc",
+    "dep:ctr",
+    "dep:curve25519-dalek",
+    "dep:num-traits",
+    "dep:rsa",
 ]
 unstable = ["age-core/unstable"]
+web-sys = ["dep:web-sys"]
 
 [lib]
 bench = false
