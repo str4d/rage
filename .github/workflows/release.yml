@@ -151,13 +151,15 @@ jobs:
         os:
           - ubuntu-22.04
           - ubuntu-24.04
+          - ubuntu-26.04
+          - ubuntu-26.04-arm
           - windows-2022
           - windows-2025
-          - macos-14
           - macos-15
           - macos-15-intel
           - macos-26
           - macos-26-intel
+          - xcode-27
 
         include:
           - os: ubuntu-22.04
@@ -170,6 +172,16 @@ jobs:
             archive_name: rage.tar.gz
             asset_suffix: x86_64-linux.tar.gz
 
+          - os: ubuntu-26.04
+            name: linux
+            archive_name: rage.tar.gz
+            asset_suffix: x86_64-linux.tar.gz
+
+          - os: ubuntu-26.04-arm
+            name: linux
+            archive_name: rage.tar.gz
+            asset_suffix: arm64-linux.tar.gz
+
           - os: windows-2022
             name: windows
             archive_name: rage.zip
@@ -179,11 +191,6 @@ jobs:
             name: windows
             archive_name: rage.zip
             asset_suffix: x86_64-windows.zip
-
-          - os: macos-14
-            name: macos
-            archive_name: rage.tar.gz
-            asset_suffix: arm64-darwin.tar.gz
 
           - os: macos-15
             name: macos
@@ -204,6 +211,11 @@ jobs:
             name: macos
             archive_name: rage.tar.gz
             asset_suffix: x86_64-darwin.tar.gz
+
+          - os: xcode-27
+            name: macos
+            archive_name: rage.tar.gz
+            asset_suffix: arm64-darwin.tar.gz
 
     steps:
       - name: Download archive
@@ -307,6 +319,8 @@ jobs:
       - name: cargo build
         run: cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.build_flags }}
         working-directory: ./rage
+        env:
+          RAGE_ASSETS_DIR: ${{ github.workspace }}/target/${{ matrix.target }}/release
 
       - name: Update Debian package config for cross-compile
         run: sed -i '/\/_\?rage-mount/d' rage/Cargo.toml
@@ -344,8 +358,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
         variant: [linux, linux-musl]
+        include:
+          - os: ubuntu-26.04-arm
+            variant: arm64
+          - os: ubuntu-26.04-arm
+            variant: arm64-musl
 
     steps:
       - name: Download Debian package artifact
@@ -354,6 +373,12 @@ jobs:
           name: rage-${{ matrix.variant }}.deb
       - name: Install Debian package
         run: sudo apt install ./rage*.deb
+      - name: Check installed completions and manpages
+        run: |
+          for bin in rage rage-keygen; do
+            test -s /usr/share/bash-completion/completions/"$bin"
+            gzip -t /usr/share/man/man1/"$bin".1.gz
+          done
 
       - name: Test key generation
         run: rage-keygen -o key.txt

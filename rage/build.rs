@@ -450,17 +450,16 @@ impl Cli {
 }
 
 fn main() -> io::Result<()> {
-    // `OUT_DIR` is "intentionally opaque as it is only intended for `rustc` interaction"
-    // (https://github.com/rust-lang/cargo/issues/9858). Peek into the black box and use
-    // it to figure out where the target directory is.
-    let out_dir = match env::var_os("OUT_DIR") {
-        None => return Ok(()),
-        Some(out_dir) => PathBuf::from(out_dir)
-            .ancestors()
-            .nth(3)
-            .expect("should be absolute path")
-            .to_path_buf(),
-    };
+    println!("cargo:rerun-if-env-changed=RAGE_ASSETS_DIR");
+    println!("cargo:rerun-if-changed=src/bin");
+    println!("cargo:rerun-if-changed=i18n");
+    println!("cargo:rerun-if-changed=i18n.toml");
+
+    // Packagers can choose a stable location without relying on Cargo's internal layout.
+    let out_dir = PathBuf::from(
+        env::var_os("RAGE_ASSETS_DIR")
+            .unwrap_or_else(|| env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR")),
+    );
 
     // Generate the completions in English, because these aren't easily localizable.
     i18n::load_languages(&[]);
@@ -477,7 +476,7 @@ fn main() -> io::Result<()> {
             .expect("should be valid language identifier");
 
         // Render the manpages into the correct folder structure, so that local checks can
-        // be performed with `man -M target/debug/manpages BINARY_NAME`.
+        // be performed with `man -M path/to/manpages BINARY_NAME`.
         let mut out_dir = if lang.language.as_str() == "en" {
             manpage_dir.clone()
         } else {
