@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "age"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "age-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64ct",
  "bech32",
@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "age-plugin"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "age-core",
  "base64",
@@ -2280,7 +2280,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rage"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "age",
  "age-core",

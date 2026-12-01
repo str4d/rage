@@ -1,6 +1,6 @@
 bin.name = "rage"
 args = "--version"
 stdout = """
-rage 0.12.1
+rage 0.13.0
 """
 stderr = ""

@@ -10,6 +10,7 @@ to 1.0.0 are beta releases.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-01
 ### Added
 - Support for new native age recipient types:
   - `age::pq::{Identity, Recipient}`
