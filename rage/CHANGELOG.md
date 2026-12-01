@@ -15,6 +15,8 @@ to 1.0.0 are beta releases.
 ### Changed
 - MSRV is now 1.87.0.
 - MSRV for `rage-mount` (behind the `mount` feature flag) is now 1.88.0.
+- On Unix, `rage -d -o FILE` now creates new plaintext files with mode `0o600`
+  before applying the umask. Existing files retain their permissions.
 
 ## [0.11.4, 0.12.1] - 2026-07-14
 ### Fixed
