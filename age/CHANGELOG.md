@@ -19,6 +19,7 @@ to 1.0.0 are beta releases.
   encryption. Default-enabled in this release, but expect these to be disabled
   by default in a future release.
 - `age::EncryptError::LegacyEncryptionDisabled`
+- `age::cli_common::ReadError::{InvalidRecipientEncoding, LegacyEncryptionDisabled}`
 
 ### Changed
 - MSRV is now 1.87.0.
@@ -32,6 +33,13 @@ to 1.0.0 are beta releases.
   - `legacy`: `age::tag`, `age::x25519::Identity::generate`, and the
     `std::str::FromStr` and `age::Recipient` impls for `age::x25519::Recipient`
     and `age::ssh::Recipient`.
+- `age::cli_common::read_recipients` no longer tries an external plugin when a
+  native recipient encoding is invalid or its encryption support is disabled.
+  It instead returns `ReadError::InvalidRecipientEncoding` (which carries both
+  the recipient and the reason it is invalid, and is now also returned in place
+  of `ReadError::InvalidRecipient` when no plugin can parse the recipient), or
+  `ReadError::LegacyEncryptionDisabled`.
+- `age::cli_common::ReadError` now abbreviates long recipients when displayed.
 - `age::scrypt::Recipient` now returns the `postquantum` label in its label set.
   It still cannot be combined with other recipients.
 

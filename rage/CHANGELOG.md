@@ -28,6 +28,8 @@ to 1.0.0 are beta releases.
 ### Changed
 - MSRV is now 1.87.0.
 - MSRV for `rage-mount` (behind the `mount` feature flag) is now 1.88.0.
+- Invalid native `pq`, `tag`, and `tagpq` recipients are now reported as errors
+  instead of being passed to an external plugin with the same name.
 - `rage-keygen` now generates hybrid post-quantum keys by default. The prior
   classic identities can be generated with `rage-keygen --pq=false`.
 - `rage` and `rage-mount` now warn on standard error when an operation is

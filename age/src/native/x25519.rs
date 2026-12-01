@@ -30,8 +30,9 @@ use crate::{error::DecryptError, util::read::base64_arg};
 #[cfg(feature = "legacy")]
 use crate::error::EncryptError;
 
+use super::X25519_RECIPIENT_PREFIX as PUBLIC_KEY_PREFIX;
+
 const SECRET_KEY_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("AGE-SECRET-KEY-");
-const PUBLIC_KEY_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age");
 
 pub(super) const X25519_RECIPIENT_TAG: &str = "X25519";
 const X25519_RECIPIENT_KEY_LABEL: &[u8] = b"age-encryption.org/v1/X25519";

@@ -16,7 +16,7 @@ use rand::{rand_core::UnwrapErr, rngs::SysRng};
 
 use crate::EncryptError;
 
-const RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age1tagpq");
+use super::TAGPQ_RECIPIENT_PREFIX as RECIPIENT_PREFIX;
 
 const MLKEM768P256TAG_RECIPIENT_TAG: &str = "mlkem768p256tag";
 const MLKEM768P256TAG_SALT: &str = "age-encryption.org/mlkem768p256tag";

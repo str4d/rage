@@ -109,6 +109,8 @@ err-read-identity-encrypted-without-passphrase =
 err-read-identity-not-found = Identity file not found: {$filename}
 
 err-read-invalid-recipient = Invalid recipient '{$recipient}'.
+err-read-invalid-recipient-encoding = Invalid recipient '{$recipient}': {$reason}.
+err-read-legacy-encryption-disabled = This recipient requires legacy encryption, which is disabled in this build.
 
 err-read-invalid-recipients-file =
     Recipients file '{$filename}' contains non-recipient data on line {$line_number}.

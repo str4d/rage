@@ -18,8 +18,9 @@ use crate::{
     util::read::base64_arg,
 };
 
+use super::PQ_RECIPIENT_PREFIX as RECIPIENT_PREFIX;
+
 const IDENTITY_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("AGE-SECRET-KEY-PQ-");
-const RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age1pq");
 
 const MLKEM768X25519_RECIPIENT_TAG: &str = "mlkem768x25519";
 const MLKEM768X25519_SALT: &str = "age-encryption.org/mlkem768x25519";

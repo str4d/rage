@@ -2,16 +2,10 @@ use std::io::{self, BufReader};
 
 use super::StdinGuard;
 use super::{ReadError, identities::parse_identity_files};
-use crate::{Recipient, identity::RecipientsAccumulator, pq, tagpq, util::LimitedReader};
-
-#[cfg(feature = "legacy")]
-use crate::{tag, x25519};
+use crate::{Recipient, identity::RecipientsAccumulator, native, util::LimitedReader};
 
 #[cfg(feature = "plugin")]
 use crate::{cli_common::UiCallbacks, plugin};
-
-#[cfg(not(feature = "plugin"))]
-use std::convert::Infallible;
 
 #[cfg(all(feature = "legacy", feature = "ssh"))]
 use crate::ssh;
@@ -54,6 +48,41 @@ where
     }
 }
 
+/// Parses a native age recipient using its Bech32 prefix to select the recipient type.
+///
+/// Returns `None` if the prefix does not identify a native recipient type. If the
+/// prefix is recognized but the recipient is invalid or its type is disabled,
+/// returns `Some(Err(_))`. Callers must not try a plugin in that case.
+#[allow(deprecated)] // Parse existing classic recipients when legacy encryption is enabled.
+fn parse_native_recipient(s: &str) -> Option<Result<Box<dyn Recipient + Send>, ReadError>> {
+    fn parse<R: Recipient + Send + std::str::FromStr<Err = &'static str> + 'static>(
+        s: &str,
+    ) -> Result<Box<dyn Recipient + Send>, ReadError> {
+        s.parse::<R>().map(|r| Box::new(r) as _).map_err(|reason| {
+            ReadError::InvalidRecipientEncoding {
+                recipient: s.to_owned(),
+                reason,
+            }
+        })
+    }
+
+    // The last `1` separates the HRP from the data. Plugin names can themselves contain `1`.
+    let (prefix, _) = s.rsplit_once('1')?;
+    Some(match bech32::Hrp::parse(prefix).ok()? {
+        hrp if hrp == native::PQ_RECIPIENT_PREFIX => parse::<native::pq::Recipient>(s),
+        hrp if hrp == native::TAGPQ_RECIPIENT_PREFIX => parse::<native::tagpq::Recipient>(s),
+        #[cfg(feature = "legacy")]
+        hrp if hrp == native::X25519_RECIPIENT_PREFIX => parse::<native::x25519::Recipient>(s),
+        #[cfg(feature = "legacy")]
+        hrp if hrp == native::TAG_RECIPIENT_PREFIX => parse::<native::tag::Recipient>(s),
+        #[cfg(not(feature = "legacy"))]
+        hrp if hrp == native::X25519_RECIPIENT_PREFIX || hrp == native::TAG_RECIPIENT_PREFIX => {
+            Err(ReadError::LegacyEncryptionDisabled)
+        }
+        _ => return None,
+    })
+}
+
 /// Parses a recipient from a string.
 #[allow(deprecated)] // Accept classic and SSH recipients in existing recipient files.
 fn parse_recipient(
@@ -61,62 +90,31 @@ fn parse_recipient(
     s: String,
     recipients: &mut RecipientsAccumulator,
 ) -> Result<(), ReadError> {
-    #[cfg(feature = "legacy")]
-    if let Ok(pk) = s.parse::<x25519::Recipient>() {
-        recipients.push(Box::new(pk));
+    if let Some(native) = parse_native_recipient(&s) {
+        recipients.push(native?);
         return Ok(());
     }
-    if let Ok(pk) = s.parse::<pq::Recipient>() {
-        recipients.push(Box::new(pk));
+    #[cfg(all(feature = "legacy", feature = "ssh"))]
+    if let Some(pk) = parse_ssh_recipient(|| s.parse::<ssh::Recipient>(), || Ok(None), _filename)? {
+        recipients.push(pk);
         return Ok(());
     }
-    #[cfg(feature = "legacy")]
-    if let Ok(pk) = s.parse::<tag::Recipient>() {
-        recipients.push(Box::new(pk));
-        return Ok(());
-    }
-    if let Ok(pk) = s.parse::<tagpq::Recipient>() {
-        recipients.push(Box::new(pk));
-        return Ok(());
-    }
+    #[cfg(feature = "plugin")]
     {
-        #[cfg_attr(
-            all(feature = "legacy", feature = "ssh"),
-            allow(clippy::blocks_in_conditions)
-        )]
-        match {
-            #[cfg(all(feature = "legacy", feature = "ssh"))]
-            {
-                parse_ssh_recipient(|| s.parse::<ssh::Recipient>(), || Ok(None), _filename)?
+        let pk = match s.parse::<plugin::Recipient>() {
+            Ok(pk) => pk,
+            Err(reason) => {
+                return Err(ReadError::InvalidRecipientEncoding {
+                    recipient: s,
+                    reason,
+                });
             }
-
-            #[cfg(not(all(feature = "legacy", feature = "ssh")))]
-            None
-        } {
-            Some(pk) => {
-                recipients.push(pk);
-            }
-            _ => {
-                if let Some(_recipient) = {
-                    #[cfg(feature = "plugin")]
-                    {
-                        // TODO Do something with the error?
-                        s.parse::<plugin::Recipient>().ok()
-                    }
-
-                    #[cfg(not(feature = "plugin"))]
-                    None::<Infallible>
-                } {
-                    #[cfg(feature = "plugin")]
-                    recipients.push_plugin(_recipient);
-                } else {
-                    return Err(ReadError::InvalidRecipient(s));
-                }
-            }
-        }
+        };
+        recipients.push_plugin(pk);
+        Ok(())
     }
-
-    Ok(())
+    #[cfg(not(feature = "plugin"))]
+    Err(ReadError::InvalidRecipient(s))
 }
 
 /// Reads file contents as a list of recipients
@@ -160,9 +158,7 @@ fn add_identity_file<C: crate::Callbacks>(
 ) -> Result<(), ReadError> {
     #[cfg(all(feature = "legacy-decrypt", not(feature = "legacy")))]
     if identity_file.contains_classic_identity() {
-        return Err(ReadError::InvalidRecipient(
-            "classic identity requires legacy encryption".into(),
-        ));
+        return Err(ReadError::LegacyEncryptionDisabled);
     }
     recipients.with_identities(identity_file);
     Ok(())
@@ -279,15 +275,68 @@ mod tests {
         #[cfg(feature = "legacy")]
         result.unwrap();
         #[cfg(not(feature = "legacy"))]
-        assert!(matches!(result, Err(super::ReadError::InvalidRecipient(_))));
+        assert!(matches!(
+            result,
+            Err(super::ReadError::LegacyEncryptionDisabled)
+        ));
+    }
+
+    #[test]
+    fn malformed_native_recipients_never_fall_back_to_plugins() {
+        for hrp in ["age1pq", "age1tag", "age1tagpq"] {
+            // Valid Bech32 (and valid as an opaque plugin recipient), but not a public key.
+            let encoded =
+                age_core::primitives::bech32_encode(bech32::Hrp::parse(hrp).unwrap(), &[]);
+            let mut recipients = super::RecipientsAccumulator::new();
+            let error = super::parse_recipient("", encoded.clone(), &mut recipients).unwrap_err();
+            if hrp == "age1tag" && !cfg!(feature = "legacy") {
+                assert!(matches!(error, super::ReadError::LegacyEncryptionDisabled));
+            } else {
+                assert!(matches!(
+                    error,
+                    super::ReadError::InvalidRecipientEncoding { recipient, .. }
+                        if recipient == encoded
+                ));
+            }
+            assert!(matches!(
+                super::read_recipients_list("keys.txt", format!("# comment\n{encoded}\n").as_bytes(), &mut recipients),
+                Err(super::ReadError::InvalidRecipientsFile { filename, line_number: 2 }) if filename == "keys.txt"
+            ));
+        }
+    }
+
+    #[test]
+    fn unrecognized_recipient_reports_the_last_parser_error() {
+        let input = "not a Bech32 recipient";
+        let error =
+            super::parse_recipient("", input.into(), &mut super::RecipientsAccumulator::new())
+                .unwrap_err();
+        #[cfg(feature = "plugin")]
+        assert!(matches!(
+            error,
+            super::ReadError::InvalidRecipientEncoding {
+                recipient,
+                reason: "invalid Bech32 encoding",
+            } if recipient == input
+        ));
+        #[cfg(not(feature = "plugin"))]
+        assert!(matches!(error, super::ReadError::InvalidRecipient(s) if s == input));
+    }
+
+    #[cfg(feature = "plugin")]
+    #[test]
+    fn similarly_named_external_recipients_still_reach_plugins() {
+        for hrp in ["age1example", "age1pq1device", "age1tagpq2"] {
+            let encoded =
+                age_core::primitives::bech32_encode(bech32::Hrp::parse(hrp).unwrap(), &[]);
+            super::parse_recipient("", encoded, &mut super::RecipientsAccumulator::new()).unwrap();
+        }
     }
 
     #[test]
     fn classic_recipients_require_legacy() {
         for input in [
             "age1t7rxyev2z3rw82stdlrrepyc39nvn86l5078zqkf5uasdy86jp6svpy7pa",
-            // Without native tag support, plugin resolution may handle this encoding.
-            #[cfg(any(feature = "legacy", not(feature = "plugin")))]
             "age1tag1qt8lw0ual6avlwmwatk888yqnmdamm7xfd0wak53ut6elz5c4swx2yqdj4e",
         ] {
             let parsed = read_recipients(
@@ -297,7 +346,13 @@ mod tests {
                 None,
                 &mut StdinGuard::new(false),
             );
-            assert_eq!(parsed.is_ok(), cfg!(feature = "legacy"), "{input}");
+            #[cfg(feature = "legacy")]
+            assert_eq!(parsed.unwrap().len(), 1);
+            #[cfg(not(feature = "legacy"))]
+            assert!(matches!(
+                parsed,
+                Err(super::ReadError::LegacyEncryptionDisabled)
+            ));
         }
     }
 }
