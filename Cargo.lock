@@ -51,6 +51,7 @@ dependencies = [
  "ctr",
  "ctutils",
  "ghash",
+ "zeroize",
 ]
 
 [[package]]
@@ -64,6 +65,7 @@ dependencies = [
  "base64ct",
  "bcrypt-pbkdf",
  "bech32",
+ "blowfish",
  "cbc",
  "chacha20poly1305",
  "cipher",
@@ -96,6 +98,7 @@ dependencies = [
  "rpassword",
  "rsa",
  "rust-embed",
+ "salsa20",
  "scrypt",
  "sha2",
  "sha3",
@@ -307,6 +310,7 @@ dependencies = [
  "blowfish",
  "pbkdf2",
  "sha2",
+ "zeroize",
 ]
 
 [[package]]
@@ -531,6 +535,7 @@ dependencies = [
  "block-buffer",
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -1300,6 +1305,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval",
+ "zeroize",
 ]
 
 [[package]]
@@ -2120,6 +2126,7 @@ dependencies = [
  "cpubits",
  "cpufeatures",
  "universal-hash",
+ "zeroize",
 ]
 
 [[package]]

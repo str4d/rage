@@ -61,11 +61,31 @@ impl Write for HmacWriter {
 /// scrypt from [RFC 7914] with r = 8 and P = 1. N must be a power of 2.
 ///
 /// [RFC 7914]: https://tools.ietf.org/html/rfc7914
-pub(crate) fn scrypt(salt: &[u8], log_n: u8, password: &str) -> Result<[u8; 32], InvalidParams> {
+pub(crate) fn scrypt(
+    salt: &[u8],
+    log_n: u8,
+    password: &str,
+) -> Result<SecretBox<[u8; 32]>, InvalidParams> {
     let params = ScryptParams::new(log_n, 8, 1)?;
 
-    let mut output = [0; 32];
-    scrypt_inner(password.as_bytes(), salt, &params, &mut output)
-        .expect("output is the correct length");
-    Ok(output)
+    Ok(SecretBox::<[u8; 32]>::init_with_mut(|output| {
+        scrypt_inner(password.as_bytes(), salt, &params, output)
+            .expect("output is the correct length");
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use age_core::secrecy::ExposeSecret;
+
+    use super::scrypt;
+
+    #[test]
+    fn scrypt_known_answer() {
+        let key = scrypt(b"salt", 10, "password").unwrap();
+        assert_eq!(
+            hex::encode(key.expose_secret()),
+            "16dbc8906763c7f048977a68f9d305f7710e068ca2cd95dab372125bb3f19608"
+        );
+    }
 }

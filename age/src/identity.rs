@@ -3,7 +3,7 @@ use std::{
     io::{self, BufRead},
 };
 
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::{
     Callbacks, DecryptError, EncryptError, IdentityFileConvertError, NoCallbacks, pq,
@@ -89,10 +89,18 @@ impl IdentityFile<NoCallbacks> {
     fn parse_identities<R: io::BufRead>(filename: Option<String>, data: R) -> io::Result<Self> {
         let mut identities = vec![];
 
-        let data = LimitedReader::new(data, IDENTITY_SIZE_LIMIT);
+        let mut data = LimitedReader::new(data, IDENTITY_SIZE_LIMIT);
 
-        for (line_number, line) in data.lines().enumerate() {
-            let mut line = line?;
+        for line_number in 1.. {
+            let mut bytes = Zeroizing::new(Vec::new());
+            if data.read_until(b'\n', &mut bytes)? == 0 {
+                break;
+            }
+            let line = std::str::from_utf8(&bytes)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            let line = line
+                .strip_suffix('\n')
+                .map_or(line, |s| s.strip_suffix('\r').unwrap_or(s));
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
@@ -100,7 +108,6 @@ impl IdentityFile<NoCallbacks> {
             #[cfg(feature = "legacy-decrypt")]
             if let Ok(identity) = line.parse::<x25519::Identity>() {
                 identities.push(IdentityFileEntry::Classic(identity));
-                line.zeroize();
                 continue;
             }
 
@@ -124,28 +131,19 @@ impl IdentityFile<NoCallbacks> {
                 #[cfg(not(feature = "plugin"))]
                 let _: () = identity;
             } else {
-                line.zeroize();
-
                 // Return a line number in place of the line, so we don't leak the file
                 // contents in error messages.
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     if let Some(filename) = filename {
                         format!(
-                            "identity file {} contains non-identity data on line {}",
-                            filename,
-                            line_number + 1
+                            "identity file {filename} contains non-identity data on line {line_number}",
                         )
                     } else {
-                        format!(
-                            "identity file contains non-identity data on line {}",
-                            line_number + 1
-                        )
+                        format!("identity file contains non-identity data on line {line_number}")
                     },
                 ));
             }
-
-            line.zeroize();
         }
 
         Ok(IdentityFile {

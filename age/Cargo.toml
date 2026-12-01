@@ -35,7 +35,7 @@ rsa = { version = "0.10", default-features = false, features = [
 ], optional = true }
 
 # - Conversion of public keys from Ed25519 to X25519
-curve25519-dalek = { version = "5", optional = true }
+curve25519-dalek = { version = "5", features = ["zeroize"], optional = true }
 
 # Async I/O
 futures = { version = "0.3", optional = true }
@@ -47,7 +47,7 @@ pinentry = { workspace = true, optional = true }
 # Dependencies used internally:
 # (Breaking upgrades to these are usually backwards-compatible, but check MSRVs.)
 bech32.workspace = true
-cipher = { version = "0.5", features = ["alloc"] }
+cipher = { version = "0.5", features = ["alloc", "zeroize"] }
 cookie-factory.workspace = true
 hkdf.workspace = true
 hpke = { workspace = true, features = ["mlkem", "nistp", "x25519"] }
@@ -57,6 +57,8 @@ nom.workspace = true
 p256.workspace = true
 rust-embed.workspace = true
 scrypt.workspace = true
+# scrypt does not forward Salsa20's zeroize feature.
+salsa20 = { version = "0.11", features = ["zeroize"] }
 sha2.workspace = true
 sha3.workspace = true
 subtle.workspace = true
@@ -69,10 +71,12 @@ num-traits = { version = "0.2", optional = true }
 
 # - Encrypted keys
 aes = { version = "0.9", optional = true }
-aes-gcm = { version = "0.11", optional = true }
-bcrypt-pbkdf = { version = "0.11", optional = true }
-cbc = { version = "0.2", optional = true }
-ctr = { version = "0.10", optional = true }
+aes-gcm = { version = "0.11", features = ["zeroize"], optional = true }
+bcrypt-pbkdf = { version = "0.11", features = ["zeroize"], optional = true }
+# bcrypt-pbkdf does not forward Blowfish's zeroize feature.
+blowfish = { version = "0.10", features = ["zeroize"], optional = true }
+cbc = { version = "0.2", features = ["zeroize"], optional = true }
+ctr = { version = "0.10", features = ["zeroize"], optional = true }
 
 # scrypt Performance timer
 web-sys = { version = "0.3", optional = true, features = [
@@ -122,6 +126,7 @@ ssh = [
     "dep:aes-gcm",
     "dep:base64ct",
     "dep:bcrypt-pbkdf",
+    "dep:blowfish",
     "dep:cbc",
     "dep:ctr",
     "dep:curve25519-dalek",

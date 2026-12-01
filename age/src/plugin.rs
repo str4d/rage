@@ -5,7 +5,7 @@ use age_core::{
     io::{DebugReader, DebugWriter},
     plugin::{Connection, IDENTITY_V1, RECIPIENT_V1, Reply, Response, UnidirSend},
     primitives::{bech32_decode, bech32_encode},
-    secrecy::ExposeSecret,
+    secrecy::{ExposeSecret, SecretString, zeroize::Zeroizing},
 };
 use base64::{Engine, prelude::BASE64_STANDARD_NO_PAD};
 use bech32::Hrp;
@@ -154,7 +154,7 @@ pub struct Identity {
     /// The plugin name, extracted from `identity`.
     name: String,
     /// The identity.
-    identity: String,
+    identity: SecretString,
 }
 
 impl std::str::FromStr for Identity {
@@ -183,7 +183,7 @@ impl std::str::FromStr for Identity {
                 if valid_plugin_name(&name) {
                     Ok(Identity {
                         name,
-                        identity: s.to_owned(),
+                        identity: SecretString::from(s.to_owned()),
                     })
                 } else {
                     Err("invalid plugin name")
@@ -195,7 +195,7 @@ impl std::str::FromStr for Identity {
 
 impl fmt::Display for Identity {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}", self.identity)
+        write!(f, "{}", self.identity.expose_secret())
     }
 }
 
@@ -203,13 +203,12 @@ impl Identity {
     /// Returns the identity corresponding to the given plugin name in its default mode.
     pub fn default_for_plugin(plugin_name: &str) -> Result<Self, ResolveError> {
         if valid_plugin_name(plugin_name) {
-            Ok(bech32_encode(
+            let mut encoded = Zeroizing::new(bech32_encode(
                 Hrp::parse_unchecked(&format!("{PLUGIN_IDENTITY_PREFIX}{plugin_name}-")),
                 &[],
-            )
-            .to_uppercase()
-            .parse()
-            .unwrap())
+            ));
+            encoded.make_ascii_uppercase();
+            Ok(encoded.parse().unwrap())
         } else {
             Err(ResolveError::InvalidPluginName {
                 name: plugin_name.into(),
@@ -424,7 +423,7 @@ impl<C: Callbacks> crate::Recipient for RecipientPluginV1<C> {
                 phase.send("add-recipient", &[&recipient.recipient], &[])?;
             }
             for identity in &self.identities {
-                phase.send("add-identity", &[&identity.identity], &[])?;
+                phase.send("add-identity", &[identity.identity.expose_secret()], &[])?;
             }
             phase.send("extension-labels", &[], &[])?;
             phase.send("wrap-file-key", &[], file_key.expose_secret())
@@ -633,7 +632,7 @@ impl<C: Callbacks> IdentityPluginV1<C> {
         // Phase 1: add identities and stanzas
         if let Err(e) = conn.unidir_send(|mut phase| {
             for identity in &self.identities {
-                phase.send("add-identity", &[identity.identity.as_str()], &[])?;
+                phase.send("add-identity", &[identity.identity.expose_secret()], &[])?;
             }
             for stanza in stanzas {
                 phase.send_stanza("recipient-stanza", &["0"], stanza)?;
@@ -681,11 +680,12 @@ impl<C: Callbacks> IdentityPluginV1<C> {
                     }
                 }
                 CMD_FILE_KEY => {
+                    let body = Zeroizing::new(command.body);
                     // We only requested one file key be unwrapped.
                     if command.args.len() == 1 && command.args[0] == "0" && file_key.is_none() {
                         file_key = Some(FileKey::try_init_with_mut(|file_key| {
-                            if command.body.len() == file_key.len() {
-                                file_key.copy_from_slice(&command.body);
+                            if body.len() == file_key.len() {
+                                file_key.copy_from_slice(&body);
                                 Ok(())
                             } else {
                                 Err(DecryptError::DecryptionFailed)

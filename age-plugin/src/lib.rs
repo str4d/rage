@@ -180,7 +180,7 @@
 
 use age_core::{
     primitives::bech32_encode,
-    secrecy::{SecretString, zeroize::Zeroize},
+    secrecy::{SecretString, zeroize::Zeroizing},
 };
 use bech32::Hrp;
 use std::io;
@@ -196,10 +196,10 @@ const PLUGIN_IDENTITY_PREFIX: &str = "AGE-PLUGIN-";
 ///
 /// A "created" time is included in the output, set to the current local time.
 pub fn print_new_identity(plugin_name: &str, identity: &[u8], recipient: &[u8]) {
-    let mut identity_lower = bech32_encode(
+    let mut identity = Zeroizing::new(bech32_encode(
         Hrp::parse_unchecked(&format!("{PLUGIN_IDENTITY_PREFIX}{plugin_name}-")),
         identity,
-    );
+    ));
 
     println!(
         "# created: {}",
@@ -212,9 +212,8 @@ pub fn print_new_identity(plugin_name: &str, identity: &[u8], recipient: &[u8]) 
             recipient,
         )
     );
-    println!("{}", identity_lower.to_uppercase());
-
-    identity_lower.zeroize();
+    identity.make_ascii_uppercase();
+    println!("{}", identity.as_str());
 }
 
 /// Runs the plugin state machine defined by `state_machine`.

@@ -4,7 +4,7 @@ use age_core::{
     format::{FileKey, Stanza},
     plugin::{self, BidirSend, Connection},
     primitives::bech32_decode,
-    secrecy::{ExposeSecret, SecretString},
+    secrecy::{ExposeSecret, SecretSlice, SecretString},
 };
 use base64::{Engine, prelude::BASE64_STANDARD_NO_PAD};
 
@@ -272,7 +272,7 @@ pub(crate) fn run_v1<P: IdentityPluginV1>(mut plugin: P) -> io::Result<()> {
                             .then_some(())
                             .ok_or("invalid HRP")
                         },
-                        |hrp, bytes| Ok((hrp, bytes.collect::<Vec<_>>())),
+                        |hrp, bytes| Ok((hrp, SecretSlice::from(bytes.collect::<Vec<_>>()))),
                     )
                     .map_err(|message| Error::Identity {
                         index,
@@ -286,7 +286,7 @@ pub(crate) fn run_v1<P: IdentityPluginV1>(mut plugin: P) -> io::Result<()> {
                             .1
                             .trim_end_matches('-')
                             .to_lowercase();
-                        plugin.add_identity(index, &name, &bytes)
+                        plugin.add_identity(index, &name, bytes.expose_secret())
                     })
                 })
                 .filter_map(|res| res.err())

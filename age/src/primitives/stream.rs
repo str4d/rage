@@ -8,7 +8,7 @@ use chacha20poly1305::{
 use pin_project::pin_project;
 use std::cmp;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(feature = "async")]
 use futures::{
@@ -110,7 +110,7 @@ impl Stream {
         StreamWriter {
             stream: Self::new(key),
             inner,
-            chunk: Vec::with_capacity(CHUNK_SIZE),
+            chunk: Zeroizing::new(Vec::with_capacity(CHUNK_SIZE)),
             #[cfg(feature = "async")]
             encrypted_chunk: None,
         }
@@ -129,7 +129,7 @@ impl Stream {
         StreamWriter {
             stream: Self::new(key),
             inner,
-            chunk: Vec::with_capacity(CHUNK_SIZE),
+            chunk: Zeroizing::new(Vec::with_capacity(CHUNK_SIZE)),
             encrypted_chunk: None,
         }
     }
@@ -220,7 +220,7 @@ pub struct StreamWriter<W> {
     stream: Stream,
     #[pin]
     inner: W,
-    chunk: Vec<u8>,
+    chunk: Zeroizing<Vec<u8>>,
     #[cfg(feature = "async")]
     #[cfg_attr(docsrs, doc(cfg(feature = "async")))]
     encrypted_chunk: Option<EncryptedChunk>,
@@ -234,6 +234,7 @@ impl<W: Write> StreamWriter<W> {
     /// that will fail to decrypt.
     pub fn finish(mut self) -> io::Result<W> {
         let encrypted = self.stream.encrypt_chunk(&self.chunk, true)?;
+        self.chunk.zeroize();
         self.inner.write_all(&encrypted)?;
         Ok(self.inner)
     }
@@ -256,8 +257,8 @@ impl<W: Write> Write for StreamWriter<W> {
             // chunk must be written in finish().
             if !buf.is_empty() {
                 let encrypted = self.stream.encrypt_chunk(&self.chunk, false)?;
+                self.chunk.zeroize();
                 self.inner.write_all(&encrypted)?;
-                self.chunk.clear();
             }
         }
 
@@ -337,7 +338,7 @@ impl<W: AsyncWrite> AsyncWrite for StreamWriter<W> {
                     bytes: this.stream.encrypt_chunk(this.chunk, false)?,
                     offset: 0,
                 });
-                this.chunk.clear();
+                this.chunk.zeroize();
             }
 
             // If we wrote some data, return how much we wrote
@@ -371,6 +372,7 @@ impl<W: AsyncWrite> AsyncWrite for StreamWriter<W> {
                 bytes: this.stream.encrypt_chunk(this.chunk, true)?,
                 offset: 0,
             });
+            this.chunk.zeroize();
         }
 
         // Flush the final chunk (if we didn't in the first call).
@@ -687,6 +689,22 @@ mod tests {
 
     use super::{CHUNK_SIZE, PayloadKey, Stream, TAG_SIZE};
 
+    #[test]
+    fn writer_flush_and_reuse_preserves_plaintext() {
+        let first = vec![0x41; CHUNK_SIZE];
+        let second = vec![0x42; CHUNK_SIZE + 7];
+        let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), Vec::new());
+        writer.write_all(&first).unwrap();
+        writer.flush().unwrap();
+        writer.write_all(&second).unwrap();
+        let encrypted = writer.finish().unwrap();
+
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), encrypted.as_slice());
+        let mut plaintext = Vec::new();
+        reader.read_to_end(&mut plaintext).unwrap();
+        assert_eq!(plaintext, [first, second].concat());
+    }
+
     #[cfg(feature = "async")]
     use futures::{
         io::{AsyncRead, AsyncWrite},
@@ -793,6 +811,37 @@ mod tests {
     #[test]
     fn stream_round_trip_long() {
         stream_round_trip(&[42; 100 * 1024]);
+    }
+
+    #[cfg(feature = "async")]
+    #[test]
+    fn async_writer_flush_reuse_and_close() {
+        let first = vec![0x41; CHUNK_SIZE];
+        let mut encrypted = Vec::new();
+        {
+            let writer = Stream::encrypt_async(PayloadKey([7; 32].into()), &mut encrypted);
+            pin_mut!(writer);
+            let mut cx = noop_context();
+            assert!(
+                matches!(writer.as_mut().poll_write(&mut cx, &first), Poll::Ready(Ok(n)) if n == CHUNK_SIZE)
+            );
+            assert!(matches!(
+                writer.as_mut().poll_flush(&mut cx),
+                Poll::Ready(Ok(()))
+            ));
+            assert!(matches!(
+                writer.as_mut().poll_write(&mut cx, b"next"),
+                Poll::Ready(Ok(4))
+            ));
+            assert!(matches!(
+                writer.as_mut().poll_close(&mut cx),
+                Poll::Ready(Ok(()))
+            ));
+        }
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), encrypted.as_slice());
+        let mut plaintext = Vec::new();
+        reader.read_to_end(&mut plaintext).unwrap();
+        assert_eq!(plaintext, [first, b"next".to_vec()].concat());
     }
 
     #[cfg(feature = "async")]

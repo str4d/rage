@@ -26,16 +26,17 @@ base64ct = "1"
 # - ChaCha20-Poly1305 from RFC 7539
 chacha20poly1305 = { version = "0.11", default-features = false, features = [
     "alloc",
+    "zeroize",
 ] }
 
 # - SHA3-256 from FIPS 202
-sha3 = "0.12"
+sha3 = { version = "0.12", features = ["zeroize"] }
 
 # - ML-KEM from FIPS 203
-ml-kem = "0.3"
+ml-kem = { version = "0.3", features = ["zeroize"] }
 
 # - X25519 from RFC 7748
-x25519-dalek = { version = "3", features = ["static_secrets"] }
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 
 # - P-256
 p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
@@ -43,8 +44,8 @@ p256 = { version = "0.14", default-features = false, features = ["arithmetic"] }
 # - HKDF from RFC 5869 with SHA-256
 # - HMAC from RFC 2104 with SHA-256
 hkdf = "0.13"
-hmac = "0.13"
-sha2 = "0.11"
+hmac = { version = "0.13", features = ["zeroize"] }
+sha2 = { version = "0.11", features = ["zeroize"] }
 
 # - HPKE from RFC 9180
 hpke = { version = "0.15.2", default-features = false, features = [

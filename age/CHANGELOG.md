@@ -33,6 +33,8 @@ to 1.0.0 are beta releases.
   - `legacy`: `age::tag`, `age::x25519::Identity::generate`, and the
     `std::str::FromStr` and `age::Recipient` impls for `age::x25519::Recipient`
     and `age::ssh::Recipient`.
+- `age::cli_common::file_io::{StdoutWriter, OutputWriter}` no longer expose
+  buffered stdout contents in their `Debug` formatting.
 - `age::cli_common::read_recipients` no longer tries an external plugin when a
   native recipient encoding is invalid or its encryption support is disabled.
   It instead returns `ReadError::InvalidRecipientEncoding` (which carries both
@@ -43,6 +45,8 @@ to 1.0.0 are beta releases.
 - `age::scrypt::Recipient` now returns the `postquantum` label in its label set.
   It still cannot be combined with other recipients.
 - Unused implicit Cargo dependency features have been removed.
+- Best-effort zeroization now covers more of the crate's buffers containing key
+  material or plaintext.
 
 ### Fixed
 - Bech32 key parsing again rejects nonzero or excessive trailing padding bits.

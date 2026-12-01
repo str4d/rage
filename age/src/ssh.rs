@@ -18,6 +18,7 @@ use bcrypt_pbkdf::bcrypt_pbkdf;
 use cipher::typenum::Unsigned;
 use nom::Parser;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::error::DecryptError;
 
@@ -78,7 +79,7 @@ impl OpenSshCipher {
         kdf: &OpenSshKdf,
         p: SecretString,
         ct: &[u8],
-    ) -> Result<Vec<u8>, DecryptError> {
+    ) -> Result<Zeroizing<Vec<u8>>, DecryptError> {
         match self {
             OpenSshCipher::Aes256Cbc => decrypt::aes_cbc::<Aes256CbcDec>(kdf, p, ct),
             OpenSshCipher::Aes128Ctr => decrypt::aes_ctr::<Aes128Ctr>(kdf, p, ct),
@@ -96,10 +97,10 @@ enum OpenSshKdf {
 }
 
 impl OpenSshKdf {
-    fn derive(&self, passphrase: SecretString, out_len: usize) -> Option<Vec<u8>> {
+    fn derive(&self, passphrase: SecretString, out_len: usize) -> Option<Zeroizing<Vec<u8>>> {
         match self {
             OpenSshKdf::Bcrypt { salt, rounds } => {
-                let mut output = vec![0; out_len];
+                let mut output = Zeroizing::new(vec![0; out_len]);
                 bcrypt_pbkdf(passphrase.expose_secret(), salt, *rounds, &mut output)
                     // The only error that can occur is if `passphrase` is empty. All
                     // other errors are prevented by construction.
@@ -145,23 +146,30 @@ impl EncryptedKey {
 
 mod decrypt {
     use aes::cipher::{BlockModeDecrypt, KeyIvInit, StreamCipher, block_padding::NoPadding};
-    use aes_gcm::aead::{Aead, KeyInit};
+    use aes_gcm::aead::{AeadInOut, KeyInit};
     use age_core::secrecy::SecretString;
-    use cipher::array::{Array, ArraySize};
+    use cipher::{
+        array::{Array, ArraySize},
+        typenum::Unsigned,
+    };
+    use zeroize::Zeroizing;
 
     use super::OpenSshKdf;
     use crate::error::DecryptError;
 
+    type DerivedKeyMaterial<KeySize, IvSize> =
+        (Zeroizing<Array<u8, KeySize>>, Zeroizing<Array<u8, IvSize>>);
+
     fn derive_key_material<KeySize: ArraySize, IvSize: ArraySize>(
         kdf: &OpenSshKdf,
         passphrase: SecretString,
-    ) -> Option<(Array<u8, KeySize>, Array<u8, IvSize>)> {
+    ) -> Option<DerivedKeyMaterial<KeySize, IvSize>> {
         kdf.derive(passphrase, KeySize::USIZE + IvSize::USIZE)
             .map(|kdf_output| {
                 let (key, iv) = kdf_output.split_at(KeySize::USIZE);
                 (
-                    Array::try_from(key).expect("key is correct length"),
-                    Array::try_from(iv).expect("iv is correct length"),
+                    Zeroizing::new(Array::try_from(key).expect("key is correct length")),
+                    Zeroizing::new(Array::try_from(iv).expect("iv is correct length")),
                 )
             })
     }
@@ -170,39 +178,49 @@ mod decrypt {
         kdf: &OpenSshKdf,
         passphrase: SecretString,
         ciphertext: &[u8],
-    ) -> Result<Vec<u8>, DecryptError> {
+    ) -> Result<Zeroizing<Vec<u8>>, DecryptError> {
         let (key, iv) = derive_key_material::<C::KeySize, C::IvSize>(kdf, passphrase)
             .ok_or(DecryptError::KeyDecryptionFailed)?;
         let cipher = C::new(&key, &iv);
+        let mut plaintext = Zeroizing::new(ciphertext.to_vec());
         cipher
-            .decrypt_padded_vec::<NoPadding>(ciphertext)
-            .map_err(|_| DecryptError::KeyDecryptionFailed)
+            .decrypt_padded::<NoPadding>(&mut plaintext)
+            .map_err(|_| DecryptError::KeyDecryptionFailed)?;
+        Ok(plaintext)
     }
 
     pub(super) fn aes_ctr<C: StreamCipher + KeyIvInit>(
         kdf: &OpenSshKdf,
         passphrase: SecretString,
         ciphertext: &[u8],
-    ) -> Result<Vec<u8>, DecryptError> {
+    ) -> Result<Zeroizing<Vec<u8>>, DecryptError> {
         let (key, iv) = derive_key_material::<C::KeySize, C::IvSize>(kdf, passphrase)
             .ok_or(DecryptError::KeyDecryptionFailed)?;
         let mut cipher = C::new(&key, &iv);
-        let mut plaintext = ciphertext.to_vec();
+        let mut plaintext = Zeroizing::new(ciphertext.to_vec());
         cipher.apply_keystream(&mut plaintext);
         Ok(plaintext)
     }
 
-    pub(super) fn aes_gcm<C: Aead + KeyInit>(
+    pub(super) fn aes_gcm<C: AeadInOut + KeyInit>(
         kdf: &OpenSshKdf,
         passphrase: SecretString,
         ciphertext: &[u8],
-    ) -> Result<Vec<u8>, DecryptError> {
+    ) -> Result<Zeroizing<Vec<u8>>, DecryptError> {
         let (key, nonce) = derive_key_material::<C::KeySize, C::NonceSize>(kdf, passphrase)
             .ok_or(DecryptError::KeyDecryptionFailed)?;
         let cipher = C::new(&key);
+        let tag_len = C::TagSize::USIZE;
+        let (encrypted, tag) = ciphertext
+            .split_at_checked(ciphertext.len().saturating_sub(tag_len))
+            .filter(|(_, tag)| tag.len() == tag_len)
+            .ok_or(DecryptError::KeyDecryptionFailed)?;
+        let mut plaintext = Zeroizing::new(encrypted.to_vec());
+        let tag = Array::try_from(tag).map_err(|_| DecryptError::KeyDecryptionFailed)?;
         cipher
-            .decrypt(&nonce, ciphertext)
-            .map_err(|_| DecryptError::KeyDecryptionFailed)
+            .decrypt_inout_detached(&nonce, &[], plaintext.as_mut_slice().into(), &tag)
+            .map_err(|_| DecryptError::KeyDecryptionFailed)?;
+        Ok(plaintext)
     }
 }
 

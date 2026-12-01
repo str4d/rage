@@ -4,7 +4,7 @@ use age_core::{
     format::{FileKey, Stanza, is_arbitrary_string},
     plugin::{self, BidirSend, Connection},
     primitives::bech32_decode,
-    secrecy::SecretString,
+    secrecy::{ExposeSecret, SecretSlice, SecretString, zeroize::Zeroizing},
 };
 use base64::{Engine, prelude::BASE64_STANDARD_NO_PAD};
 
@@ -282,10 +282,11 @@ pub(crate) fn run_v1<P: RecipientPluginV1>(mut plugin: P) -> io::Result<()> {
                 }),
             }),
             (Some(WRAP_FILE_KEY), |s| {
+                let body = Zeroizing::new(s.body);
                 // TODO: Should we ignore file key commands with unexpected metadata args?
                 FileKey::try_init_with_mut(|file_key| {
-                    if s.body.len() == file_key.len() {
-                        file_key.copy_from_slice(&s.body);
+                    if body.len() == file_key.len() {
+                        file_key.copy_from_slice(&body);
                         Ok(())
                     } else {
                         Err(Error::Internal {
@@ -344,7 +345,7 @@ pub(crate) fn run_v1<P: RecipientPluginV1>(mut plugin: P) -> io::Result<()> {
                         |_| Ok(()),
                         |hrp, bytes| {
                             plugin_name(hrp.as_str())
-                                .map(|plugin_name| (plugin_name, bytes.collect()))
+                                .map(|plugin_name| (plugin_name, bytes.collect::<Vec<u8>>()))
                                 .ok_or(())
                         },
                     )
@@ -371,7 +372,10 @@ pub(crate) fn run_v1<P: RecipientPluginV1>(mut plugin: P) -> io::Result<()> {
             index,
             message: "Invalid recipient encoding".to_owned(),
         },
-        |index, plugin_name, bytes| plugin.add_recipient(index, plugin_name, &bytes),
+        |index, plugin_name, bytes| {
+            let bytes = Zeroizing::new(bytes);
+            plugin.add_recipient(index, plugin_name, &bytes)
+        },
     );
     let identities = parse_and_add(
         identities,
@@ -395,7 +399,10 @@ pub(crate) fn run_v1<P: RecipientPluginV1>(mut plugin: P) -> io::Result<()> {
             index,
             message: "Invalid identity encoding".to_owned(),
         },
-        |index, plugin_name, bytes| plugin.add_identity(index, plugin_name, &bytes),
+        |index, plugin_name, bytes| {
+            let bytes = SecretSlice::from(bytes);
+            plugin.add_identity(index, plugin_name, bytes.expose_secret())
+        },
     );
 
     let required_labels = plugin.labels();

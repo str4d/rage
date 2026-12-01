@@ -10,16 +10,16 @@ use std::collections::HashSet;
 
 use age_core::{
     format::{FILE_KEY_BYTES, FileKey, Stanza},
-    primitives::{aead_decrypt, bech32_decode, bech32_encode, bech32_encode_to_fmt, hkdf},
-    secrecy::SecretString,
+    primitives::{aead_decrypt, bech32_decode, bech32_encode, bech32_encode_to_fmt, hkdf_into},
+    secrecy::{ExposeSecret, SecretString},
 };
 use subtle::ConstantTimeEq;
 use x25519_dalek::{PublicKey, StaticSecret};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(feature = "legacy")]
 use {
-    age_core::{primitives::aead_encrypt, secrecy::ExposeSecret},
+    age_core::primitives::aead_encrypt,
     base64::{Engine, prelude::BASE64_STANDARD_NO_PAD},
     rand::{rand_core::UnwrapErr, rngs::SysRng},
     x25519_dalek::EphemeralSecret,
@@ -152,18 +152,22 @@ impl crate::Identity for Identity {
         salt[..32].copy_from_slice(epk.as_bytes());
         salt[32..].copy_from_slice(pk.as_bytes());
 
-        let enc_key = hkdf(&salt, X25519_RECIPIENT_KEY_LABEL, shared_secret.as_bytes());
+        let mut enc_key = Zeroizing::new([0; 32]);
+        hkdf_into(
+            &salt,
+            X25519_RECIPIENT_KEY_LABEL,
+            shared_secret.as_bytes(),
+            &mut enc_key,
+        );
 
         // A failure to decrypt is non-fatal (we try to decrypt the recipient
         // stanza with other X25519 keys), because we cannot tell which key
         // matches a particular stanza.
         aead_decrypt(&enc_key, FILE_KEY_BYTES, &encrypted_file_key)
             .ok()
-            .map(|mut pt| {
-                // It's ours!
+            .map(|pt| {
                 Ok(FileKey::init_with_mut(|file_key| {
-                    file_key.copy_from_slice(&pt);
-                    pt.zeroize();
+                    file_key.copy_from_slice(pt.expose_secret())
                 }))
             })
     }
@@ -250,7 +254,13 @@ impl crate::Recipient for Recipient {
         salt[..32].copy_from_slice(epk.as_bytes());
         salt[32..].copy_from_slice(self.0.as_bytes());
 
-        let enc_key = hkdf(&salt, X25519_RECIPIENT_KEY_LABEL, shared_secret.as_bytes());
+        let mut enc_key = Zeroizing::new([0; 32]);
+        hkdf_into(
+            &salt,
+            X25519_RECIPIENT_KEY_LABEL,
+            shared_secret.as_bytes(),
+            &mut enc_key,
+        );
         let encrypted_file_key = aead_encrypt(&enc_key, file_key.expose_secret());
 
         let encoded_epk = BASE64_STANDARD_NO_PAD.encode(epk.as_bytes());

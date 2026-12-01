@@ -9,7 +9,7 @@ use std::path::Path;
 use std::os::unix::fs::OpenOptionsExt;
 
 use is_terminal::IsTerminal;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{fl, util::LINE_ENDING, wfl, wlnfl};
 
@@ -103,10 +103,18 @@ impl Read for InputReader {
 }
 
 /// A stdout write that optionally buffers the entire output before writing.
-#[derive(Debug)]
 enum StdoutBuffer {
     Direct(io::Stdout),
-    Buffered(Vec<u8>),
+    Buffered(Zeroizing<Vec<u8>>),
+}
+
+impl fmt::Debug for StdoutBuffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Direct(w) => f.debug_tuple("Direct").field(w).finish(),
+            Self::Buffered(_) => f.write_str("Buffered([REDACTED])"),
+        }
+    }
 }
 
 impl StdoutBuffer {
@@ -115,7 +123,7 @@ impl StdoutBuffer {
     }
 
     fn buffered() -> Self {
-        Self::Buffered(Vec::with_capacity(8 * 1024 * 1024))
+        Self::Buffered(Zeroizing::new(Vec::with_capacity(8 * 1024 * 1024)))
     }
 }
 
@@ -131,8 +139,7 @@ impl Write for StdoutBuffer {
                         buf.capacity() + data.len(),
                     ));
                     new_buf.extend_from_slice(buf);
-                    buf.zeroize();
-                    *buf = new_buf;
+                    *buf = Zeroizing::new(new_buf);
                 }
 
                 buf.extend_from_slice(data);
