@@ -466,6 +466,9 @@ impl<R> StreamReader<R> {
         let chunk = self.chunk.as_ref().unwrap();
         let cur_chunk_offset = self.cur_plaintext_pos as usize % CHUNK_SIZE;
 
+        if cur_chunk_offset >= chunk.expose_secret().len() {
+            return 0;
+        }
         let to_read = cmp::min(chunk.expose_secret().len() - cur_chunk_offset, buf.len());
 
         buf[..to_read]
@@ -480,8 +483,8 @@ impl<R> StreamReader<R> {
     }
 }
 
-impl<R: Read> Read for StreamReader<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+impl<R: Read> StreamReader<R> {
+    fn ensure_chunk_loaded(&mut self) -> io::Result<()> {
         if self.chunk.is_none() {
             while self.encrypted_pos < ENCRYPTED_CHUNK_SIZE {
                 match self
@@ -498,7 +501,13 @@ impl<R: Read> Read for StreamReader<R> {
             }
             self.decrypt_chunk()?;
         }
+        Ok(())
+    }
+}
 
+impl<R: Read> Read for StreamReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.ensure_chunk_loaded()?;
         Ok(self.read_from_chunk(buf))
     }
 }
@@ -538,7 +547,7 @@ impl<R: Read + Seek> StreamReader<R> {
         match self.start {
             StartPos::Implicit(offset) => {
                 let current = self.inner.stream_position()?;
-                let start = current - offset;
+                let start = current - offset - self.encrypted_pos as u64;
 
                 // Cache the start for future calls.
                 self.start = StartPos::Explicit(start);
@@ -558,43 +567,41 @@ impl<R: Read + Seek> StreamReader<R> {
                 let cur_pos = self.inner.stream_position()?;
                 let cur_nonce = self.stream.nonce.0;
                 let ct_start = self.start()?;
-                let ct_end = self.inner.seek(SeekFrom::End(0))?;
-                let ct_len = ct_end - ct_start;
-
-                // Use ceiling division to determine the number of chunks.
-                let num_chunks = ct_len.div_ceil(ENCRYPTED_CHUNK_SIZE as u64);
-
-                // If we have no ciphertext data then there is no last chunk, which is
-                // invalid.
-                let non_last_chunks = num_chunks.checked_sub(1).ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Last chunk is invalid, stream might be truncated",
-                    )
-                })?;
-
-                // Authenticate the ciphertext length by checking that we can successfully
-                // decrypt the last chunk _as_ a last chunk.
-                let last_chunk_start = ct_start + (non_last_chunks * ENCRYPTED_CHUNK_SIZE as u64);
-                let mut last_chunk = Vec::with_capacity((ct_end - last_chunk_start) as usize);
-                self.inner.seek(SeekFrom::Start(last_chunk_start))?;
-                self.inner.read_to_end(&mut last_chunk)?;
-                self.stream.nonce.set_counter(non_last_chunks);
-                self.stream.decrypt_chunk(&last_chunk, true).map_err(|_| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Last chunk is invalid, stream might be truncated",
-                    )
-                })?;
-
-                // Now that we have authenticated the ciphertext length, we can use it to
-                // calculate the plaintext length.
-                let total_tag_size = num_chunks * TAG_SIZE as u64;
-                let pt_len = ct_len - total_tag_size;
-
-                // Return to the original position and restore the nonce.
-                self.inner.seek(SeekFrom::Start(cur_pos))?;
+                let measured = (|| -> io::Result<u64> {
+                    let ct_end = self.inner.seek(SeekFrom::End(0))?;
+                    let ct_len = ct_end - ct_start;
+                    let num_chunks = ct_len.div_ceil(ENCRYPTED_CHUNK_SIZE as u64);
+                    let non_last_chunks = num_chunks.checked_sub(1).ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "Last chunk is invalid, stream might be truncated",
+                        )
+                    })?;
+                    let last_chunk_start =
+                        ct_start + (non_last_chunks * ENCRYPTED_CHUNK_SIZE as u64);
+                    let mut last_chunk = Vec::with_capacity((ct_end - last_chunk_start) as usize);
+                    self.inner.seek(SeekFrom::Start(last_chunk_start))?;
+                    self.inner.read_to_end(&mut last_chunk)?;
+                    self.stream.nonce.set_counter(non_last_chunks);
+                    let last_plaintext =
+                        self.stream.decrypt_chunk(&last_chunk, true).map_err(|_| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "Last chunk is invalid, stream might be truncated",
+                            )
+                        })?;
+                    if num_chunks > 1 && last_plaintext.expose_secret().is_empty() {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            crate::fl!("err-stream-last-chunk-empty"),
+                        ));
+                    }
+                    Ok(ct_len - num_chunks * TAG_SIZE as u64)
+                })();
+                // Preserve the reader state even if the last chunk is invalid.
                 self.stream.nonce = Nonce(cur_nonce);
+                self.inner.seek(SeekFrom::Start(cur_pos))?;
+                let pt_len = measured?;
 
                 // Cache the length for future calls.
                 self.plaintext_len = Some(pt_len);
@@ -641,24 +648,27 @@ impl<R: Read + Seek> Seek for StreamReader<R> {
         let target_chunk_index = target_pos / CHUNK_SIZE as u64;
         let target_chunk_offset = target_pos % CHUNK_SIZE as u64;
 
-        if target_chunk_index == cur_chunk_index {
+        if target_chunk_index == cur_chunk_index && self.chunk.is_some() {
             // We just need to reposition ourselves within the current chunk.
             self.cur_plaintext_pos = target_pos;
         } else {
-            // Clear the current chunk
-            self.chunk = None;
-
-            // Seek to the beginning of the target chunk
+            // Reposition even within the same chunk when no decrypted plaintext is held.
             self.inner.seek(SeekFrom::Start(
                 start + (target_chunk_index * ENCRYPTED_CHUNK_SIZE as u64),
             ))?;
+            if let StartPos::Implicit(offset) = &mut self.start {
+                *offset += self.encrypted_pos as u64;
+            }
+            self.chunk = None;
+            self.encrypted_pos = 0;
             self.stream.nonce.set_counter(target_chunk_index);
             self.cur_plaintext_pos = target_chunk_index * CHUNK_SIZE as u64;
 
-            // Read and drop bytes from the chunk to reach the target position.
             if target_chunk_offset > 0 {
-                let mut to_drop = vec![0; target_chunk_offset as usize];
-                self.read_exact(&mut to_drop)?;
+                // Authenticate and cache the chunk, but allow the logical position
+                // to extend past the end of a short (or empty) final chunk.
+                self.ensure_chunk_loaded()?;
+                self.cur_plaintext_pos = target_pos;
             }
             // We need to handle the edge case where the last chunk is not short, and
             // `target_pos == self.len()` (so `target_chunk_index` points to the chunk
@@ -669,7 +679,7 @@ impl<R: Read + Seek> Seek for StreamReader<R> {
             // To handle this edge case, when `target_pos` is a multiple of the chunk
             // size (i.e. this conditional branch), we compute the length of the
             // plaintext. This is cached, so the overhead should be minimal.
-            else if target_pos == self.len()? {
+            else if target_pos != 0 && target_pos == self.len()? {
                 self.stream
                     .nonce
                     .set_last(true)
@@ -796,6 +806,26 @@ mod tests {
     #[test]
     fn stream_round_trip_empty() {
         stream_round_trip(&[]);
+    }
+
+    #[test]
+    fn seek_from_end_rejects_empty_last_chunk_after_full_chunk() {
+        let mut stream = Stream::new(PayloadKey([7; 32].into()));
+        let mut encrypted = stream.encrypt_chunk(&vec![42; CHUNK_SIZE], false).unwrap();
+        encrypted.extend_from_slice(&stream.encrypt_chunk(&[], true).unwrap());
+
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
+        assert_eq!(
+            reader.seek(SeekFrom::End(0)).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+
+        let mut empty = Vec::new();
+        Stream::encrypt(PayloadKey([7; 32].into()), &mut empty)
+            .finish()
+            .unwrap();
+        let mut empty_reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(empty));
+        assert_eq!(empty_reader.seek(SeekFrom::End(0)).unwrap(), 0);
     }
 
     #[test]
@@ -988,6 +1018,27 @@ mod tests {
     }
 
     #[test]
+    fn seek_beyond_short_final_chunk_returns_eof() {
+        for data in &[&b""[..], &b"short"[..]] {
+            let mut encrypted = Vec::new();
+            let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+            writer.write_all(data).unwrap();
+            writer.finish().unwrap();
+
+            let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
+            for pos in [8, 9] {
+                assert_eq!(reader.seek(SeekFrom::Start(pos)).unwrap(), pos);
+                assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+            }
+
+            reader.seek(SeekFrom::Start(0)).unwrap();
+            let mut plaintext = Vec::new();
+            reader.read_to_end(&mut plaintext).unwrap();
+            assert_eq!(plaintext, *data);
+        }
+    }
+
+    #[test]
     fn stream_seeking() {
         let mut data = vec![0; 100 * 1024];
         for (i, b) in data.iter_mut().enumerate() {
@@ -1108,6 +1159,109 @@ mod tests {
         // Decrypting without truncation should show an empty file.
         let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
         assert_eq!(reader.len().unwrap(), 0);
+    }
+
+    struct FailsOnce {
+        inner: Cursor<Vec<u8>>,
+        failed: bool,
+    }
+
+    impl Read for FailsOnce {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if !self.failed && self.inner.position() > 0 {
+                self.failed = true;
+                Err(io::Error::other("temporary read failure"))
+            } else {
+                let len = buf.len().min(17);
+                self.inner.read(&mut buf[..len])
+            }
+        }
+    }
+
+    impl Seek for FailsOnce {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    #[test]
+    fn retry_after_transient_read_error() {
+        let data = vec![42; CHUNK_SIZE + 7];
+        let mut encrypted = Vec::new();
+        let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+        writer.write_all(&data).unwrap();
+        writer.finish().unwrap();
+        let inner = FailsOnce {
+            inner: Cursor::new(encrypted),
+            failed: false,
+        };
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), inner);
+        let mut byte = [0; 1];
+        assert_eq!(
+            reader.read(&mut byte).unwrap_err().kind(),
+            io::ErrorKind::Other
+        );
+        assert_eq!(reader.seek(SeekFrom::Start(0)).unwrap(), 0);
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
+        assert_eq!(
+            reader.seek(SeekFrom::Start(CHUNK_SIZE as u64)).unwrap(),
+            CHUNK_SIZE as u64
+        );
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
+    }
+
+    #[test]
+    fn seek_after_transient_read_error() {
+        let data = vec![42; CHUNK_SIZE + 7];
+        let mut encrypted = Vec::new();
+        let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+        writer.write_all(&data).unwrap();
+        writer.finish().unwrap();
+        let inner = FailsOnce {
+            inner: Cursor::new(encrypted),
+            failed: false,
+        };
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), inner);
+        let mut byte = [0; 1];
+        assert_eq!(
+            reader.read(&mut byte).unwrap_err().kind(),
+            io::ErrorKind::Other
+        );
+        assert_eq!(reader.seek(SeekFrom::Start(0)).unwrap(), 0);
+        let mut plaintext = Vec::new();
+        reader.read_to_end(&mut plaintext).unwrap();
+        assert_eq!(plaintext, data);
+        assert_eq!(
+            reader.seek(SeekFrom::Start(CHUNK_SIZE as u64)).unwrap(),
+            CHUNK_SIZE as u64
+        );
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
+    }
+
+    #[test]
+    fn failed_length_probe_preserves_reader_state() {
+        let data = vec![42; CHUNK_SIZE + 7];
+        let mut encrypted = Vec::new();
+        let mut writer = Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted);
+        writer.write_all(&data).unwrap();
+        writer.finish().unwrap();
+        encrypted.pop();
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
+        let mut byte = [0; 1];
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(
+            reader.seek(SeekFrom::End(0)).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        let mut first_chunk = vec![0; CHUNK_SIZE - 1];
+        reader.read_exact(&mut first_chunk).unwrap();
+        assert!(first_chunk.iter().all(|&value| value == 42));
+        assert_eq!(reader.seek(SeekFrom::Start(0)).unwrap(), 0);
+        reader.read_exact(&mut byte).unwrap();
+        assert_eq!(byte[0], 42);
     }
 
     #[test]

@@ -994,28 +994,15 @@ impl<R: BufRead> ArmoredReader<R> {
 }
 
 impl<R: BufRead> Read for ArmoredReader<R> {
-    fn read(&mut self, mut buf: &mut [u8]) -> io::Result<usize> {
-        let buf_len = buf.len();
-
-        while !buf.is_empty() {
-            match self.fill_buf()? {
-                [] => break,
-                next => {
-                    let read = cmp::min(next.len(), buf.len());
-
-                    if next.len() < buf.len() {
-                        buf[..read].copy_from_slice(next);
-                    } else {
-                        buf.copy_from_slice(&next[..read]);
-                    }
-
-                    self.consume(read);
-                    buf = &mut buf[read..];
-                }
-            }
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
         }
 
-        Ok(buf_len - buf.len())
+        // Return the buffered bytes before attempting another fallible input read.
+        let read = self.fill_buf()?.read(buf)?;
+        self.consume(read);
+        Ok(read)
     }
 }
 
@@ -1200,32 +1187,15 @@ impl<R: AsyncBufRead + Unpin> AsyncRead for ArmoredReader<R> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context,
-        mut buf: &mut [u8],
+        buf: &mut [u8],
     ) -> Poll<Result<usize, Error>> {
-        let buf_len = buf.len();
-
-        while !buf.is_empty() {
-            match Pin::new(self.deref_mut()).poll_fill_buf(cx) {
-                Poll::Pending if buf_len > buf.len() => break,
-                Poll::Pending => return Poll::Pending,
-                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
-                Poll::Ready(Ok([])) => break,
-                Poll::Ready(Ok(next)) => {
-                    let read = cmp::min(next.len(), buf.len());
-
-                    if next.len() < buf.len() {
-                        buf[..read].copy_from_slice(next);
-                    } else {
-                        buf.copy_from_slice(&next[..read]);
-                    }
-
-                    Pin::new(self.deref_mut()).consume(read);
-                    buf = &mut buf[read..];
-                }
-            }
+        if buf.is_empty() {
+            return Poll::Ready(Ok(0));
         }
 
-        Poll::Ready(Ok(buf_len - buf.len()))
+        let read = ready!(self.as_mut().poll_fill_buf(cx))?.read(buf)?;
+        self.consume(read);
+        Poll::Ready(Ok(read))
     }
 }
 
@@ -1353,6 +1323,80 @@ mod tests {
     };
     #[cfg(feature = "async")]
     use futures_test::task::noop_context;
+
+    struct FailsAfterLine<R> {
+        inner: R,
+        fail_at: u64,
+    }
+
+    impl<R: std::io::BufRead + Seek> Read for FailsAfterLine<R> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.inner.stream_position()? >= self.fail_at {
+                Err(std::io::Error::other("temporary input failure"))
+            } else {
+                let remaining = (self.fail_at - self.inner.stream_position()?) as usize;
+                let len = remaining.min(buf.len());
+                self.inner.read(&mut buf[..len])
+            }
+        }
+    }
+
+    impl<R: std::io::BufRead + Seek> std::io::BufRead for FailsAfterLine<R> {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            if self.inner.stream_position()? >= self.fail_at {
+                Err(std::io::Error::other("temporary input failure"))
+            } else {
+                self.inner.fill_buf()
+            }
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.inner.consume(amount);
+        }
+    }
+
+    #[test]
+    fn returns_decoded_bytes_before_next_line_failure() {
+        let data = vec![42; 48];
+        let mut writer = ArmoredWriter::wrap_output(Vec::new(), Format::AsciiArmor).unwrap();
+        writer.write_all(&data).unwrap();
+        let armored = writer.finish().unwrap();
+        let first_line_end = armored.iter().position(|&byte| byte == b'\n').unwrap() + 1;
+        let second_line_end = armored[first_line_end..]
+            .iter()
+            .position(|&byte| byte == b'\n')
+            .unwrap()
+            + first_line_end
+            + 1;
+        let input = || FailsAfterLine {
+            inner: Cursor::new(armored.as_slice()),
+            fail_at: second_line_end as u64,
+        };
+
+        fn check_reads(data: &[u8], mut read: impl FnMut(&mut [u8]) -> std::io::Result<usize>) {
+            let mut first = [0; 1];
+            assert_eq!(read(&mut first).unwrap(), 1);
+            assert_eq!(first, data[..1]);
+            let mut output = [0; 192];
+            let n = read(&mut output).unwrap();
+            assert_eq!(&output[..n], &data[1..]);
+            assert_eq!(read(&mut []).unwrap(), 0);
+            assert_eq!(
+                read(&mut output).unwrap_err().kind(),
+                std::io::ErrorKind::Other
+            );
+        }
+
+        let mut reader = ArmoredReader::new(input());
+        check_reads(&data, |buf| reader.read(buf));
+
+        #[cfg(feature = "async")]
+        {
+            use futures::io::{AllowStdIo, AsyncReadExt};
+            let mut reader = ArmoredReader::from_async_reader(AllowStdIo::new(input()));
+            check_reads(&data, |buf| futures::executor::block_on(reader.read(buf)));
+        }
+    }
 
     #[test]
     fn armored_flush_round_trip() {
