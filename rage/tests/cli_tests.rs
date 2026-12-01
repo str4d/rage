@@ -45,6 +45,11 @@ fn cli_tests() {
 
     #[cfg(not(unix))]
     tests.case("tests/windows/*/*.toml");
+
+    #[cfg(not(feature = "mount"))]
+    tests
+        .skip("tests/cmd/rage-mount/*.toml")
+        .skip("tests/unix_not_apple_android/rage-mount/*.toml");
 }
 
 #[cfg(unix)]
