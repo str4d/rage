@@ -51,6 +51,9 @@ sha2 = { version = "0.11", features = ["zeroize"] }
 hpke = { version = "0.15.2", default-features = false, features = [
     "alloc",
     "chacha",
+    "mlkem",
+    "nistp",
+    "x25519",
 ] }
 
 # - scrypt from RFC 7914
