@@ -33,17 +33,17 @@ pub enum ReadError {
     #[cfg_attr(docsrs, doc(cfg(feature = "plugin")))]
     PluginResolve(crate::plugin::ResolveError),
     /// A recipient is an `ssh-rsa` public key with a modulus larger than we support.
-    #[cfg(feature = "ssh")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+    #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
+    #[cfg_attr(docsrs, doc(cfg(all(feature = "legacy-decrypt", feature = "ssh"))))]
     RsaModulusTooLarge,
     /// A recipient is a weak `ssh-rsa` public key with a modulus smaller than 2048 bits.
-    #[cfg(feature = "ssh")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+    #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
+    #[cfg_attr(docsrs, doc(cfg(all(feature = "legacy-decrypt", feature = "ssh"))))]
     RsaModulusTooSmall,
     /// The given identity file contains an SSH key that we know how to parse, but that we
     /// do not support.
-    #[cfg(feature = "ssh")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+    #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
+    #[cfg_attr(docsrs, doc(cfg(all(feature = "legacy-decrypt", feature = "ssh"))))]
     UnsupportedKey(String, crate::ssh::UnsupportedKey),
 }
 
@@ -92,15 +92,15 @@ impl fmt::Display for ReadError {
             ReadError::MultipleStdin => wfl!(f, "err-read-multiple-stdin"),
             #[cfg(feature = "plugin")]
             ReadError::PluginResolve(e) => write!(f, "{e}"),
-            #[cfg(feature = "ssh")]
+            #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
             ReadError::RsaModulusTooLarge => {
                 wfl!(f, "err-read-rsa-modulus-too-large", max_size = 4096)
             }
-            #[cfg(feature = "ssh")]
+            #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
             ReadError::RsaModulusTooSmall => {
                 wfl!(f, "err-read-rsa-modulus-too-small")
             }
-            #[cfg(feature = "ssh")]
+            #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
             ReadError::UnsupportedKey(filename, k) => k.display(f, Some(filename.as_str())),
         }
     }

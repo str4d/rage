@@ -5,8 +5,10 @@ use sha2::{Digest, Sha256};
 
 pub mod pq;
 pub mod scrypt;
+#[cfg(feature = "legacy")]
 pub mod tag;
 pub mod tagpq;
+#[cfg(feature = "legacy-decrypt")]
 pub mod x25519;
 
 fn static_tag(pk: &[u8]) -> [u8; 4] {

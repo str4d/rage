@@ -7,7 +7,7 @@ use zeroize::Zeroize;
 
 use crate::{
     Callbacks, DecryptError, EncryptError, IdentityFileConvertError, NoCallbacks, pq,
-    util::LimitedReader, x25519,
+    util::LimitedReader,
 };
 
 #[cfg(feature = "cli-common")]
@@ -16,12 +16,16 @@ use crate::cli_common::file_io::InputReader;
 #[cfg(feature = "plugin")]
 use crate::plugin;
 
+#[cfg(feature = "legacy-decrypt")]
+use crate::x25519;
+
 const IDENTITY_SIZE_LIMIT: usize = 1 << 24; // 16 MiB
 
 /// The supported kinds of identities within an [`IdentityFile`].
 #[derive(Clone)]
 enum IdentityFileEntry {
     /// The classic age identity type.
+    #[cfg(feature = "legacy-decrypt")]
     Classic(x25519::Identity),
     /// The "pq" age identity type.
     Pq(pq::Identity),
@@ -38,6 +42,7 @@ impl IdentityFileEntry {
         callbacks: impl Callbacks,
     ) -> Result<Box<dyn crate::Identity + Send + Sync>, DecryptError> {
         match self {
+            #[cfg(feature = "legacy-decrypt")]
             IdentityFileEntry::Classic(i) => Ok(Box::new(i)),
             IdentityFileEntry::Pq(i) => Ok(Box::new(i)),
             #[cfg(feature = "plugin")]
@@ -92,9 +97,14 @@ impl IdentityFile<NoCallbacks> {
                 continue;
             }
 
+            #[cfg(feature = "legacy-decrypt")]
             if let Ok(identity) = line.parse::<x25519::Identity>() {
                 identities.push(IdentityFileEntry::Classic(identity));
-            } else if let Ok(identity) = line.parse::<pq::Identity>() {
+                line.zeroize();
+                continue;
+            }
+
+            if let Ok(identity) = line.parse::<pq::Identity>() {
                 identities.push(IdentityFileEntry::Pq(identity));
             } else if let Some(identity) = {
                 #[cfg(feature = "plugin")]
@@ -147,6 +157,18 @@ impl IdentityFile<NoCallbacks> {
 }
 
 impl<C: Callbacks> IdentityFile<C> {
+    /// Returns whether this file contains an X25519 identity.
+    ///
+    /// With `legacy-decrypt` but not `legacy`, X25519 identities can decrypt but their
+    /// recipients cannot encrypt. Callers check this before building a recipient list
+    /// so that encryption does not silently omit anyone named in the file.
+    #[cfg(all(feature = "legacy-decrypt", not(feature = "legacy")))]
+    pub(crate) fn contains_classic_identity(&self) -> bool {
+        self.identities
+            .iter()
+            .any(|i| matches!(i, IdentityFileEntry::Classic(_)))
+    }
+
     /// Sets the provided callbacks on this identity file, so that if this is an encrypted
     /// identity, it can potentially be decrypted.
     pub fn with_callbacks<D: Callbacks>(self, callbacks: D) -> IdentityFile<D> {
@@ -174,6 +196,7 @@ impl<C: Callbacks> IdentityFile<C> {
 
         for identity in &self.identities {
             match identity {
+                #[cfg(feature = "legacy-decrypt")]
                 IdentityFileEntry::Classic(sk) => writeln!(output, "{}", sk.to_public())
                     .map_err(IdentityFileConvertError::FailedToWriteOutput)?,
                 IdentityFileEntry::Pq(i) => writeln!(output, "{}", i.to_public())
@@ -197,6 +220,11 @@ impl<C: Callbacks> IdentityFile<C> {
     ///
     /// [`Recipient`]: crate::Recipient
     pub fn to_recipients(&self) -> Result<Vec<Box<dyn crate::Recipient + Send>>, EncryptError> {
+        #[cfg(all(feature = "legacy-decrypt", not(feature = "legacy")))]
+        if self.contains_classic_identity() {
+            return Err(EncryptError::LegacyEncryptionDisabled);
+        }
+
         let mut recipients = RecipientsAccumulator::new();
         recipients.with_identities_ref(self);
         recipients.build(
@@ -255,19 +283,14 @@ impl RecipientsAccumulator {
         self.plugin_recipients.push(recipient);
     }
 
-    #[cfg(feature = "armor")]
-    pub(crate) fn extend(
-        &mut self,
-        iter: impl IntoIterator<Item = Box<dyn crate::Recipient + Send>>,
-    ) {
-        self.recipients.extend(iter);
-    }
-
     #[cfg(feature = "cli-common")]
     pub(crate) fn with_identities<C: Callbacks>(&mut self, identity_file: IdentityFile<C>) {
         for entry in identity_file.identities {
             match entry {
+                #[cfg(feature = "legacy")]
                 IdentityFileEntry::Classic(i) => self.recipients.push(Box::new(i.to_public())),
+                #[cfg(all(feature = "legacy-decrypt", not(feature = "legacy")))]
+                IdentityFileEntry::Classic(_) => {}
                 IdentityFileEntry::Pq(i) => self.recipients.push(Box::new(i.to_public())),
                 #[cfg(feature = "plugin")]
                 IdentityFileEntry::Plugin(i) => self.plugin_identities.push(i),
@@ -278,7 +301,10 @@ impl RecipientsAccumulator {
     pub(crate) fn with_identities_ref<C: Callbacks>(&mut self, identity_file: &IdentityFile<C>) {
         for entry in &identity_file.identities {
             match entry {
+                #[cfg(feature = "legacy")]
                 IdentityFileEntry::Classic(i) => self.recipients.push(Box::new(i.to_public())),
+                #[cfg(all(feature = "legacy-decrypt", not(feature = "legacy")))]
+                IdentityFileEntry::Classic(_) => {}
                 IdentityFileEntry::Pq(i) => self.recipients.push(Box::new(i.to_public())),
                 #[cfg(feature = "plugin")]
                 IdentityFileEntry::Plugin(i) => self.plugin_identities.push(i.clone()),
@@ -322,26 +348,63 @@ impl RecipientsAccumulator {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use age_core::secrecy::ExposeSecret;
     use std::io::BufReader;
 
     use super::{IdentityFile, IdentityFileEntry};
+    use crate::pq::tests::TEST_IDENTITY as TEST_SK;
 
-    pub(crate) const TEST_SK: &str =
+    const CLASSIC_TEST_KEY: &str =
         "AGE-SECRET-KEY-1GQ9778VQXMMJVE8SK7J6VT8UJ4HDQAJUVSFCWCM02D8GEWQ72PVQ2Y5J33";
+
+    #[test]
+    fn classic_identity_file_respects_legacy_features() {
+        let parsed = IdentityFile::from_buffer(CLASSIC_TEST_KEY.as_bytes());
+        #[cfg(not(feature = "legacy-decrypt"))]
+        assert!(parsed.is_err());
+        #[cfg(feature = "legacy-decrypt")]
+        {
+            let file = parsed.unwrap();
+            let mut output = Vec::new();
+            file.write_recipients_file(&mut output).unwrap();
+            assert_eq!(
+                output,
+                b"age1t7rxyev2z3rw82stdlrrepyc39nvn86l5078zqkf5uasdy86jp6svpy7pa\n"
+            );
+            assert_eq!(file.to_recipients().is_ok(), cfg!(feature = "legacy"));
+            assert_eq!(file.into_identities().unwrap().len(), 1);
+        }
+    }
+
+    #[cfg(feature = "legacy-decrypt")]
+    #[test]
+    fn mixed_identity_file_never_skips_the_classic_recipient() {
+        let keys = format!("{TEST_SK}\n{CLASSIC_TEST_KEY}");
+        let file = IdentityFile::from_buffer(keys.as_bytes()).unwrap();
+        let recipients = file.to_recipients();
+        if cfg!(feature = "legacy") {
+            assert_eq!(recipients.unwrap().len(), 2);
+        } else {
+            assert!(matches!(
+                recipients,
+                Err(crate::EncryptError::LegacyEncryptionDisabled)
+            ));
+        }
+    }
 
     fn valid_secret_key_encoding(keydata: &str, num_keys: usize) {
         let buf = BufReader::new(keydata.as_bytes());
         let f = IdentityFile::from_buffer(buf).unwrap();
         assert_eq!(f.identities.len(), num_keys);
-        match &f.identities[0] {
-            IdentityFileEntry::Classic(identity) => {
-                assert_eq!(identity.to_string().expose_secret(), TEST_SK)
+        for entry in &f.identities {
+            match entry {
+                IdentityFileEntry::Pq(identity) => {
+                    assert_eq!(identity.to_string().expose_secret(), TEST_SK)
+                }
+                #[cfg(any(feature = "legacy-decrypt", feature = "plugin"))]
+                _ => panic!("expected a PQ identity"),
             }
-            IdentityFileEntry::Pq(_) => panic!(),
-            #[cfg(feature = "plugin")]
-            IdentityFileEntry::Plugin(_) => panic!(),
         }
     }
 

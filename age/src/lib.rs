@@ -28,6 +28,24 @@
 //! [age-encryption.org/v1]: https://age-encryption.org/v1
 //! [rage]: https://crates.io/crates/rage
 //! [Go]: https://filippo.io/age
+#![cfg_attr(
+    not(feature = "legacy-decrypt"),
+    doc = "[`x25519::Recipient`]: https://docs.rs/age/latest/age/x25519/struct.Recipient.html",
+    doc = "[`x25519::Identity`]: https://docs.rs/age/latest/age/x25519/struct.Identity.html"
+)]
+#![cfg_attr(
+    not(feature = "legacy"),
+    doc = "[`tag::Recipient`]: https://docs.rs/age/latest/age/tag/struct.Recipient.html"
+)]
+#![cfg_attr(
+    not(all(feature = "legacy-decrypt", feature = "ssh")),
+    doc = "[`ssh::Identity`]: https://docs.rs/age/latest/age/ssh/enum.Identity.html",
+    doc = "[`ssh::Recipient`]: https://docs.rs/age/latest/age/ssh/enum.Recipient.html"
+)]
+#![cfg_attr(
+    not(feature = "armor"),
+    doc = "[`armor`]: https://docs.rs/age/latest/age/armor/index.html"
+)]
 //!
 //! # Examples
 //!
@@ -256,8 +274,12 @@ pub use simple::encrypt_and_armor;
 mod native;
 pub use native::pq;
 pub use native::scrypt;
+#[cfg(feature = "legacy")]
+#[cfg_attr(docsrs, doc(cfg(feature = "legacy")))]
 pub use native::tag;
 pub use native::tagpq;
+#[cfg(feature = "legacy-decrypt")]
+#[cfg_attr(docsrs, doc(cfg(feature = "legacy-decrypt")))]
 pub use native::x25519;
 
 pub mod encrypted;
@@ -266,8 +288,8 @@ pub mod encrypted;
 #[cfg_attr(docsrs, doc(cfg(feature = "plugin")))]
 pub mod plugin;
 
-#[cfg(feature = "ssh")]
-#[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+#[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "legacy-decrypt", feature = "ssh"))))]
 pub mod ssh;
 
 //

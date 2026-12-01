@@ -132,25 +132,23 @@ pub(crate) mod read {
     use base64::{Engine, prelude::BASE64_STANDARD_NO_PAD};
     use nom::{ParseTo, Parser, character::complete::digit1, combinator::verify};
 
-    #[cfg(feature = "ssh")]
-    use base64ct::{Base64, Encoding};
-    #[cfg(feature = "ssh")]
-    use nom::{
-        IResult,
-        combinator::map_res,
-        error::{ErrorKind, make_error},
-        multi::separated_list1,
+    #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
+    use {
+        base64ct::{Base64, Encoding},
+        nom::{IResult, combinator::map_res, multi::separated_list1},
+        zeroize::Zeroizing,
     };
-    #[cfg(feature = "ssh")]
-    use zeroize::Zeroizing;
 
-    #[cfg(feature = "ssh")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+    #[cfg(all(feature = "legacy", feature = "ssh"))]
+    #[cfg_attr(docsrs, doc(cfg(all(feature = "legacy", feature = "ssh"))))]
     pub(crate) fn encoded_str(
         count: usize,
         engine: impl base64::Engine,
     ) -> impl Fn(&str) -> IResult<&str, Vec<u8>> {
-        use nom::bytes::streaming::take;
+        use nom::{
+            bytes::streaming::take,
+            error::{ErrorKind, make_error},
+        };
 
         // Unpadded encoded length
         let encoded_count = (4 * count).div_ceil(3);
@@ -164,8 +162,8 @@ pub(crate) mod read {
         }
     }
 
-    #[cfg(feature = "ssh")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+    #[cfg(all(feature = "legacy", feature = "ssh"))]
+    #[cfg_attr(docsrs, doc(cfg(all(feature = "legacy", feature = "ssh"))))]
     pub(crate) fn str_while_encoded(
         engine: impl base64::Engine,
     ) -> impl Fn(&str) -> IResult<&str, Vec<u8>> {
@@ -185,8 +183,8 @@ pub(crate) mod read {
         }
     }
 
-    #[cfg(feature = "ssh")]
-    #[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+    #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
+    #[cfg_attr(docsrs, doc(cfg(all(feature = "legacy-decrypt", feature = "ssh"))))]
     pub(crate) fn wrapped_base64(input: &str) -> IResult<&str, Zeroizing<Vec<u8>>> {
         use nom::{bytes::streaming::take_while1, character::streaming::line_ending};
 
@@ -208,7 +206,7 @@ pub(crate) mod read {
         .parse(input)
     }
 
-    #[cfg(all(test, feature = "ssh"))]
+    #[cfg(all(test, all(feature = "legacy-decrypt", feature = "ssh")))]
     mod tests {
         use super::wrapped_base64;
 

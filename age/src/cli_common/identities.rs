@@ -6,10 +6,10 @@ use crate::{Identity, identity::IdentityFile};
 #[cfg(feature = "armor")]
 use crate::{armor::ArmoredReader, cli_common::file_io::InputReader};
 
-#[cfg(feature = "ssh")]
+#[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
 use crate::util::LimitedReader;
 
-#[cfg(feature = "ssh")]
+#[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
 const SSH_IDENTITY_SIZE_LIMIT: usize = 1 << 14; // 16 KiB
 
 /// Reads identities from the provided files.
@@ -32,11 +32,14 @@ pub fn read_identities(
         stdin_guard,
         &mut identities,
         #[cfg(feature = "armor")]
-        |identities, identity| {
-            identities.push(Box::new(identity));
+        |identities, filename, encrypted| {
+            identities.push(Box::new(crate::encrypted::Identity::from_encrypted(
+                encrypted,
+                Some(filename),
+            )));
             Ok(())
         },
-        #[cfg(feature = "ssh")]
+        #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
         |identities, _, identity| {
             identities.push(Box::new(identity.with_callbacks(UiCallbacks)));
             Ok(())
@@ -75,13 +78,21 @@ pub(super) fn parse_identity_files<Ctx, E: From<ReadError> + From<io::Error>>(
     ctx: &mut Ctx,
     #[cfg(feature = "armor")] encrypted_identity: impl Fn(
         &mut Ctx,
-        crate::encrypted::Identity<ArmoredReader<BufReader<InputReader>>, UiCallbacks>,
+        String,
+        crate::encrypted::EncryptedIdentity<ArmoredReader<BufReader<InputReader>>, UiCallbacks>,
     ) -> Result<(), E>,
-    #[cfg(feature = "ssh")] ssh_identity: impl Fn(&mut Ctx, &str, crate::ssh::Identity) -> Result<(), E>,
+    #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))] ssh_identity: impl Fn(
+        &mut Ctx,
+        &str,
+        crate::ssh::Identity,
+    ) -> Result<(), E>,
     identity_file: impl Fn(&mut Ctx, crate::IdentityFile<UiCallbacks>) -> Result<(), E>,
 ) -> Result<(), E> {
     for filename in filenames {
-        #[cfg_attr(not(any(feature = "armor", feature = "ssh")), allow(unused_mut))]
+        #[cfg_attr(
+            not(any(feature = "armor", all(feature = "legacy-decrypt", feature = "ssh"))),
+            allow(unused_mut)
+        )]
         let mut reader =
             PeekableReader::new(stdin_guard.open(filename.clone()).map_err(|e| match e {
                 ReadError::Io(e) if matches!(e.kind(), io::ErrorKind::NotFound) => {
@@ -96,9 +107,8 @@ pub(super) fn parse_identity_files<Ctx, E: From<ReadError> + From<io::Error>>(
 
         #[cfg(feature = "armor")]
         // Try parsing as an encrypted age identity.
-        if crate::encrypted::Identity::from_buffer(
+        if crate::encrypted::EncryptedIdentity::from_buffer(
             ArmoredReader::new_buffered(&mut reader),
-            Some(filename.clone()),
             UiCallbacks,
             _max_work_factor,
         )
@@ -109,18 +119,17 @@ pub(super) fn parse_identity_files<Ctx, E: From<ReadError> + From<io::Error>>(
             // size, but the manual reset here ensures this fails gracefully if for
             // whatever reason the underlying buffer size changes unexpectedly.
             reader.reset()?;
-            let identity = crate::encrypted::Identity::from_buffer(
+            let identity = crate::encrypted::EncryptedIdentity::from_buffer(
                 ArmoredReader::new_buffered(reader.inner),
-                Some(filename.clone()),
                 UiCallbacks,
                 _max_work_factor,
             )
             .expect("already parsed the age ciphertext header");
 
-            encrypted_identity(
-                ctx,
-                identity.ok_or(ReadError::IdentityEncryptedWithoutPassphrase(filename))?,
-            )?;
+            let Some(identity) = identity else {
+                return Err(ReadError::IdentityEncryptedWithoutPassphrase(filename).into());
+            };
+            encrypted_identity(ctx, filename, identity)?;
             continue;
         }
 
@@ -128,7 +137,7 @@ pub(super) fn parse_identity_files<Ctx, E: From<ReadError> + From<io::Error>>(
         reader.reset()?;
 
         // Try parsing as a single multi-line SSH identity.
-        #[cfg(feature = "ssh")]
+        #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
         match crate::ssh::Identity::from_buffer(
             LimitedReader::new(&mut reader, SSH_IDENTITY_SIZE_LIMIT),
             Some(filename.clone()),
@@ -143,7 +152,7 @@ pub(super) fn parse_identity_files<Ctx, E: From<ReadError> + From<io::Error>>(
             Err(_) => (),
         }
 
-        #[cfg(feature = "ssh")]
+        #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
         reader.reset()?;
 
         // Try parsing as multiple single-line age identities.
@@ -182,7 +191,7 @@ impl<R: io::Read> PeekableReader<R> {
         }
     }
 
-    #[cfg(any(feature = "armor", feature = "ssh"))]
+    #[cfg(any(feature = "armor", all(feature = "legacy-decrypt", feature = "ssh")))]
     fn reset(&mut self) -> io::Result<()> {
         match &mut self.state {
             PeekState::Peeking { consumed } => {

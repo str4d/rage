@@ -377,7 +377,7 @@ pub(crate) fn ssh_identity(input: &str) -> IResult<&str, Identity> {
     alt((rsa_privkey, openssh_privkey)).parse(input)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy"))]
 pub(crate) mod tests {
     use age_core::{
         format::FileKey,

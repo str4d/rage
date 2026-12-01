@@ -3,26 +3,32 @@
 // This module implements the deprecated classic recipient for existing keys.
 #![allow(deprecated)]
 
-use std::collections::HashSet;
 use std::fmt;
+
+#[cfg(feature = "legacy")]
+use std::collections::HashSet;
 
 use age_core::{
     format::{FILE_KEY_BYTES, FileKey, Stanza},
-    primitives::{
-        aead_decrypt, aead_encrypt, bech32_decode, bech32_encode, bech32_encode_to_fmt, hkdf,
-    },
-    secrecy::{ExposeSecret, SecretString},
+    primitives::{aead_decrypt, bech32_decode, bech32_encode, bech32_encode_to_fmt, hkdf},
+    secrecy::SecretString,
 };
-use base64::{Engine, prelude::BASE64_STANDARD_NO_PAD};
-use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use subtle::ConstantTimeEq;
-use x25519_dalek::{EphemeralSecret, PublicKey, StaticSecret};
+use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroize;
 
-use crate::{
-    error::{DecryptError, EncryptError},
-    util::read::base64_arg,
+#[cfg(feature = "legacy")]
+use {
+    age_core::{primitives::aead_encrypt, secrecy::ExposeSecret},
+    base64::{Engine, prelude::BASE64_STANDARD_NO_PAD},
+    rand::{rand_core::UnwrapErr, rngs::SysRng},
+    x25519_dalek::EphemeralSecret,
 };
+
+use crate::{error::DecryptError, util::read::base64_arg};
+
+#[cfg(feature = "legacy")]
+use crate::error::EncryptError;
 
 const SECRET_KEY_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("AGE-SECRET-KEY-");
 const PUBLIC_KEY_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age");
@@ -71,6 +77,7 @@ impl std::str::FromStr for Identity {
 
 impl Identity {
     /// Generates a new secret key.
+    #[cfg(feature = "legacy")]
     #[deprecated(
         since = "0.13.0",
         note = "This identity is not safe against future cryptographically-relevant quantum computers. Use age::pq::Identity::generate() instead."
@@ -175,6 +182,7 @@ impl crate::Identity for Identity {
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Recipient(PublicKey);
 
+#[cfg(feature = "legacy")]
 impl std::str::FromStr for Recipient {
     type Err = &'static str;
 
@@ -212,6 +220,7 @@ impl fmt::Debug for Recipient {
     }
 }
 
+#[cfg(feature = "legacy")]
 impl crate::Recipient for Recipient {
     fn wrap_file_key(
         &self,
@@ -258,12 +267,20 @@ impl crate::Recipient for Recipient {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use age_core::{format::FileKey, secrecy::ExposeSecret};
-    use proptest::prelude::*;
-    use x25519_dalek::{PublicKey, StaticSecret};
+    #[cfg(feature = "legacy")]
+    use {
+        age_core::{format::FileKey, secrecy::ExposeSecret},
+        proptest::prelude::*,
+        x25519_dalek::{PublicKey, StaticSecret},
+    };
 
-    use super::{Identity, Recipient};
-    use crate::{Identity as _, Recipient as _};
+    use super::Identity;
+
+    #[cfg(feature = "legacy")]
+    use {
+        super::Recipient,
+        crate::{Identity as _, Recipient as _},
+    };
 
     pub(crate) const TEST_SK: &str =
         "AGE-SECRET-KEY-1GQ9778VQXMMJVE8SK7J6VT8UJ4HDQAJUVSFCWCM02D8GEWQ72PVQ2Y5J33";
@@ -272,7 +289,10 @@ pub(crate) mod tests {
 
     #[test]
     fn pubkey_encoding() {
+        #[cfg(feature = "legacy")]
         let pk: Recipient = TEST_PK.parse().unwrap();
+        #[cfg(not(feature = "legacy"))]
+        let pk = TEST_SK.parse::<Identity>().unwrap().to_public();
         assert_eq!(pk.to_string(), TEST_PK);
     }
 
@@ -282,6 +302,7 @@ pub(crate) mod tests {
         assert_eq!(key.to_public().to_string(), TEST_PK);
     }
 
+    #[cfg(feature = "legacy")]
     proptest! {
         #[test]
         fn wrap_and_unwrap(sk_bytes in proptest::collection::vec(any::<u8>(), ..=32)) {

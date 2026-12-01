@@ -14,11 +14,24 @@ to 1.0.0 are beta releases.
 - Support for new native age recipient types:
   - `age::pq::{Identity, Recipient}`
 - `age::Decryptor::has_recipient_stanza_tag`
+- `legacy-decrypt` and `legacy` feature flags. These gate the non-post-quantum
+  APIs: `legacy-decrypt` exposes just decryption, while `legacy` also enables
+  encryption. Default-enabled in this release, but expect these to be disabled
+  by default in a future release.
+- `age::EncryptError::LegacyEncryptionDisabled`
 
 ### Changed
 - MSRV is now 1.87.0.
 - Migrated to `base64 0.23`, `chacha20poly1305 0.11`, `curve25519-dalek 5`,
   `hmac 0.13`, `rand 0.10`, `rsa 0.10`.
+- The following APIs are now gated behind the new feature flags. Crate users
+  that set `default-features = false` need to enable the corresponding flag to
+  keep using them:
+  - `legacy-decrypt`: `age::x25519`, and `age::ssh` (which also still requires
+    the `ssh` feature flag).
+  - `legacy`: `age::tag`, `age::x25519::Identity::generate`, and the
+    `std::str::FromStr` and `age::Recipient` impls for `age::x25519::Recipient`
+    and `age::ssh::Recipient`.
 - `age::scrypt::Recipient` now returns the `postquantum` label in its label set.
   It still cannot be combined with other recipients.
 

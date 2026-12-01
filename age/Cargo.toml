@@ -110,10 +110,12 @@ pprof = { version = "0.15", features = ["criterion", "flamegraph"] }
 criterion-cycles-per-byte = "0.6"
 
 [features]
-default = []
+default = ["legacy"]
 armor = []
 async = ["futures", "memchr"]
 cli-common = ["console", "is-terminal", "pinentry", "rpassword"]
+legacy = ["legacy-decrypt"]
+legacy-decrypt = []
 plugin = ["age-core/plugin", "which", "wsl"]
 ssh = [
     "aes",
@@ -133,11 +135,11 @@ bench = false
 
 [[test]]
 name = "test_vectors"
-required-features = ["ssh"]
+required-features = ["legacy-decrypt", "ssh"]
 
 [[test]]
 name = "testkit"
-required-features = ["armor", "async"]
+required-features = ["armor", "async", "legacy-decrypt"]
 
 [[bench]]
 name = "parser"

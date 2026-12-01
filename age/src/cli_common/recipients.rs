@@ -2,9 +2,10 @@ use std::io::{self, BufReader};
 
 use super::StdinGuard;
 use super::{ReadError, identities::parse_identity_files};
-use crate::{
-    Recipient, identity::RecipientsAccumulator, pq, tag, tagpq, util::LimitedReader, x25519,
-};
+use crate::{Recipient, identity::RecipientsAccumulator, pq, tagpq, util::LimitedReader};
+
+#[cfg(feature = "legacy")]
+use crate::{tag, x25519};
 
 #[cfg(feature = "plugin")]
 use crate::{cli_common::UiCallbacks, plugin};
@@ -12,10 +13,10 @@ use crate::{cli_common::UiCallbacks, plugin};
 #[cfg(not(feature = "plugin"))]
 use std::convert::Infallible;
 
-#[cfg(feature = "ssh")]
+#[cfg(all(feature = "legacy", feature = "ssh"))]
 use crate::ssh;
 
-#[cfg(any(feature = "armor", feature = "plugin"))]
+#[cfg(feature = "plugin")]
 use crate::EncryptError;
 
 const RECIPIENT_FILE_SIZE_LIMIT: usize = 1 << 24; // 16 MiB
@@ -25,7 +26,7 @@ const RECIPIENT_FILE_SIZE_LIMIT: usize = 1 << 24; // 16 MiB
 /// Returns `Ok(None)` if the parser finds a parseable value that should be ignored. This
 /// case is for handling SSH recipient types that may occur in files we want to be able to
 /// parse, but that we do not directly support.
-#[cfg(feature = "ssh")]
+#[cfg(all(feature = "legacy", feature = "ssh"))]
 #[allow(deprecated)] // Keep parsing existing SSH recipients.
 fn parse_ssh_recipient<F, G>(
     parser: F,
@@ -60,23 +61,36 @@ fn parse_recipient(
     s: String,
     recipients: &mut RecipientsAccumulator,
 ) -> Result<(), ReadError> {
+    #[cfg(feature = "legacy")]
     if let Ok(pk) = s.parse::<x25519::Recipient>() {
         recipients.push(Box::new(pk));
-    } else if let Ok(pk) = s.parse::<pq::Recipient>() {
+        return Ok(());
+    }
+    if let Ok(pk) = s.parse::<pq::Recipient>() {
         recipients.push(Box::new(pk));
-    } else if let Ok(pk) = s.parse::<tag::Recipient>() {
+        return Ok(());
+    }
+    #[cfg(feature = "legacy")]
+    if let Ok(pk) = s.parse::<tag::Recipient>() {
         recipients.push(Box::new(pk));
-    } else if let Ok(pk) = s.parse::<tagpq::Recipient>() {
+        return Ok(());
+    }
+    if let Ok(pk) = s.parse::<tagpq::Recipient>() {
         recipients.push(Box::new(pk));
-    } else {
-        #[cfg_attr(feature = "ssh", allow(clippy::blocks_in_conditions))]
+        return Ok(());
+    }
+    {
+        #[cfg_attr(
+            all(feature = "legacy", feature = "ssh"),
+            allow(clippy::blocks_in_conditions)
+        )]
         match {
-            #[cfg(feature = "ssh")]
+            #[cfg(all(feature = "legacy", feature = "ssh"))]
             {
                 parse_ssh_recipient(|| s.parse::<ssh::Recipient>(), || Ok(None), _filename)?
             }
 
-            #[cfg(not(feature = "ssh"))]
+            #[cfg(not(all(feature = "legacy", feature = "ssh")))]
             None
         } {
             Some(pk) => {
@@ -118,7 +132,7 @@ fn read_recipients_list<R: io::BufRead>(
         if line.is_empty() || line.find('#') == Some(0) {
             continue;
         } else if let Err(_e) = parse_recipient(filename, line, recipients) {
-            #[cfg(feature = "ssh")]
+            #[cfg(all(feature = "legacy", feature = "ssh"))]
             match _e {
                 ReadError::RsaModulusTooLarge
                 | ReadError::RsaModulusTooSmall
@@ -138,6 +152,32 @@ fn read_recipients_list<R: io::BufRead>(
     }
 
     Ok(())
+}
+
+fn add_identity_file<C: crate::Callbacks>(
+    recipients: &mut RecipientsAccumulator,
+    identity_file: crate::IdentityFile<C>,
+) -> Result<(), ReadError> {
+    #[cfg(all(feature = "legacy-decrypt", not(feature = "legacy")))]
+    if identity_file.contains_classic_identity() {
+        return Err(ReadError::InvalidRecipient(
+            "classic identity requires legacy encryption".into(),
+        ));
+    }
+    recipients.with_identities(identity_file);
+    Ok(())
+}
+
+#[cfg(feature = "armor")]
+fn add_encrypted_identity<R: io::Read, C: crate::Callbacks>(
+    recipients: &mut RecipientsAccumulator,
+    filename: String,
+    encrypted: crate::encrypted::EncryptedIdentity<R, C>,
+) -> Result<(), ReadError> {
+    let file = encrypted
+        .decrypt(Some(&filename))
+        .map_err(ReadError::EncryptedIdentities)?;
+    add_identity_file(recipients, file)
 }
 
 /// Reads recipients from the provided arguments.
@@ -177,34 +217,28 @@ pub fn read_recipients(
         stdin_guard,
         &mut recipients,
         #[cfg(feature = "armor")]
-        |recipients, identity| {
-            recipients.extend(identity.recipients().map_err(|e| {
-                // Only one error can occur here.
-                match e {
-                    EncryptError::EncryptedIdentities(e) => ReadError::EncryptedIdentities(e),
-                    _ => {
-                        unreachable!()
-                    }
-                }
-            })?);
-            Ok(())
-        },
-        #[cfg(feature = "ssh")]
+        add_encrypted_identity,
+        #[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
         |recipients, filename, identity| {
-            #[allow(deprecated)] // Derive a recipient from an existing SSH identity.
-            let recipient = parse_ssh_recipient(
-                || ssh::Recipient::try_from(identity),
-                || Err(ReadError::InvalidRecipient(filename.to_owned())),
-                filename,
-            )?
-            .expect("unsupported identities were already handled");
-            recipients.push(recipient);
-            Ok(())
+            #[cfg(not(feature = "legacy"))]
+            {
+                let _ = (recipients, identity);
+                return Err(ReadError::InvalidRecipient(filename.to_owned()));
+            }
+            #[cfg(feature = "legacy")]
+            {
+                #[allow(deprecated)] // Derive a recipient from an existing SSH identity.
+                let recipient = parse_ssh_recipient(
+                    || ssh::Recipient::try_from(identity),
+                    || Err(ReadError::InvalidRecipient(filename.to_owned())),
+                    filename,
+                )?
+                .expect("unsupported identities were already handled");
+                recipients.push(recipient);
+                Ok(())
+            }
         },
-        |recipients, identity_file| {
-            recipients.with_identities(identity_file);
-            Ok(())
-        },
+        add_identity_file,
     )?;
 
     recipients
@@ -227,4 +261,43 @@ pub fn read_recipients(
             #[cfg(not(feature = "plugin"))]
             unreachable!()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_recipients;
+    use crate::cli_common::StdinGuard;
+
+    #[cfg(all(feature = "armor", feature = "legacy-decrypt"))]
+    #[test]
+    fn encrypted_classic_identity_requires_legacy_encryption() {
+        let result = super::add_encrypted_identity(
+            &mut super::RecipientsAccumulator::new(),
+            "key.age".into(),
+            crate::encrypted::tests::encrypted_classic_identity(),
+        );
+        #[cfg(feature = "legacy")]
+        result.unwrap();
+        #[cfg(not(feature = "legacy"))]
+        assert!(matches!(result, Err(super::ReadError::InvalidRecipient(_))));
+    }
+
+    #[test]
+    fn classic_recipients_require_legacy() {
+        for input in [
+            "age1t7rxyev2z3rw82stdlrrepyc39nvn86l5078zqkf5uasdy86jp6svpy7pa",
+            // Without native tag support, plugin resolution may handle this encoding.
+            #[cfg(any(feature = "legacy", not(feature = "plugin")))]
+            "age1tag1qt8lw0ual6avlwmwatk888yqnmdamm7xfd0wak53ut6elz5c4swx2yqdj4e",
+        ] {
+            let parsed = read_recipients(
+                vec![input.into()],
+                vec![],
+                vec![],
+                None,
+                &mut StdinGuard::new(false),
+            );
+            assert_eq!(parsed.is_ok(), cfg!(feature = "legacy"), "{input}");
+        }
+    }
 }

@@ -191,6 +191,9 @@ pub enum EncryptError {
     InvalidRecipientLabels(HashSet<String>),
     /// An I/O error occurred during encryption.
     Io(io::Error),
+    /// A classic identity's recipient requires legacy encryption, which is disabled in
+    /// this build (the `legacy` feature flag is not enabled).
+    LegacyEncryptionDisabled,
     /// The encryptor was not given any recipients.
     MissingRecipients,
     /// [`scrypt::Recipient`] was mixed with other recipient types.
@@ -223,6 +226,7 @@ impl Clone for EncryptError {
             },
             Self::InvalidRecipientLabels(labels) => Self::InvalidRecipientLabels(labels.clone()),
             Self::Io(e) => Self::Io(io::Error::new(e.kind(), e.to_string())),
+            Self::LegacyEncryptionDisabled => Self::LegacyEncryptionDisabled,
             Self::MissingRecipients => Self::MissingRecipients,
             Self::MixedRecipientAndPassphrase => Self::MixedRecipientAndPassphrase,
             #[cfg(feature = "plugin")]
@@ -279,6 +283,7 @@ impl fmt::Display for EncryptError {
                 labels = print_labels(labels),
             ),
             EncryptError::Io(e) => e.fmt(f),
+            EncryptError::LegacyEncryptionDisabled => wfl!(f, "err-legacy-encryption-disabled"),
             EncryptError::MissingRecipients => wfl!(f, "err-missing-recipients"),
             EncryptError::MixedRecipientAndPassphrase => {
                 wfl!(f, "err-mixed-recipient-passphrase")
@@ -425,8 +430,8 @@ impl From<hmac::digest::MacError> for DecryptError {
     }
 }
 
-#[cfg(feature = "ssh")]
-#[cfg_attr(docsrs, doc(cfg(feature = "ssh")))]
+#[cfg(all(feature = "legacy-decrypt", feature = "ssh"))]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "legacy-decrypt", feature = "ssh"))))]
 impl From<rsa::errors::Error> for DecryptError {
     fn from(_: rsa::errors::Error) -> Self {
         DecryptError::DecryptionFailed
