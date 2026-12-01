@@ -40,6 +40,11 @@ to 1.0.0 are beta releases.
   before applying the umask. Existing files retain their permissions.
 - Unused implicit Cargo dependency features have been removed.
 
+### Fixed
+- Debian release builds no longer depend on Cargo's internal directory layout to
+  locate generated shell completions and manpages. Packagers can set
+  `RAGE_ASSETS_DIR` to choose where the build script writes these files.
+
 ## [0.11.4, 0.12.1] - 2026-07-14
 ### Fixed
 - Armored files that contain an empty final line are now correctly rejected.

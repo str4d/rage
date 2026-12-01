@@ -307,6 +307,8 @@ jobs:
       - name: cargo build
         run: cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.build_flags }}
         working-directory: ./rage
+        env:
+          RAGE_ASSETS_DIR: ${{ github.workspace }}/target/${{ matrix.target }}/release
 
       - name: Update Debian package config for cross-compile
         run: sed -i '/\/_\?rage-mount/d' rage/Cargo.toml
@@ -354,6 +356,12 @@ jobs:
           name: rage-${{ matrix.variant }}.deb
       - name: Install Debian package
         run: sudo apt install ./rage*.deb
+      - name: Check installed completions and manpages
+        run: |
+          for bin in rage rage-keygen; do
+            test -s /usr/share/bash-completion/completions/"$bin"
+            gzip -t /usr/share/man/man1/"$bin".1.gz
+          done
 
       - name: Test key generation
         run: rage-keygen -o key.txt
