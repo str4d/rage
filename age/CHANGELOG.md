@@ -48,6 +48,8 @@ to 1.0.0 are beta releases.
   This fixes a regression introduced in 0.12.0: `age` 0.11.x rejected these keys.
 - Native recipient and identity parsers require the expected Bech32 prefix case:
   lowercase for recipients and uppercase for identities.
+- `age::armor::ArmoredWriter` no longer breaks line wrapping when flushed
+  partway through a file.
 
 ### Deprecated
 - `age::x25519` encryption:
