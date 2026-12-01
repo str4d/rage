@@ -43,6 +43,12 @@ to 1.0.0 are beta releases.
 - `age::scrypt::Recipient` now returns the `postquantum` label in its label set.
   It still cannot be combined with other recipients.
 
+### Fixed
+- Bech32 key parsing again rejects nonzero or excessive trailing padding bits.
+  This fixes a regression introduced in 0.12.0: `age` 0.11.x rejected these keys.
+- Native recipient and identity parsers require the expected Bech32 prefix case:
+  lowercase for recipients and uppercase for identities.
+
 ### Deprecated
 - `age::x25519` encryption:
   - `x25519::Identity::generate` (use `age::pq::Identity::generate` instead).

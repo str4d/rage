@@ -43,7 +43,7 @@ impl std::str::FromStr for Identity {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                (hrp == IDENTITY_PREFIX)
+                (hrp.as_str() == IDENTITY_PREFIX.as_str())
                     .then_some(())
                     .ok_or("incorrect HRP")
             },
@@ -161,7 +161,7 @@ impl std::str::FromStr for Recipient {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                (hrp == RECIPIENT_PREFIX)
+                (hrp.as_str() == RECIPIENT_PREFIX.as_str())
                     .then_some(())
                     .ok_or("incorrect HRP")
             },
@@ -241,6 +241,23 @@ pub(crate) mod tests {
     fn recipient_encoding() {
         let pk: Recipient = TEST_RECIPIENT.parse().unwrap();
         assert_eq!(pk.to_string(), TEST_RECIPIENT);
+    }
+
+    #[test]
+    fn native_key_hrp_case() {
+        let recipient: Recipient = TEST_RECIPIENT.parse().unwrap();
+        assert_eq!(recipient.to_string(), TEST_RECIPIENT);
+        assert_eq!(
+            TEST_RECIPIENT.to_uppercase().parse::<Recipient>(),
+            Err("incorrect HRP")
+        );
+
+        let identity: Identity = TEST_IDENTITY.parse().unwrap();
+        assert_eq!(identity.to_string().expose_secret(), TEST_IDENTITY);
+        assert!(matches!(
+            TEST_IDENTITY.to_lowercase().parse::<Identity>(),
+            Err("incorrect HRP")
+        ));
     }
 
     #[test]

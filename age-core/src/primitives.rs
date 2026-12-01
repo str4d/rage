@@ -105,6 +105,7 @@ pub fn bech32_encode_to_fmt(f: &mut impl fmt::Write, hrp: bech32::Hrp, data: &[u
 ///
 /// This implements Bech32 as defined in [BIP-173], except it does not enforce the length
 /// restriction, allowing for a reduction in error-correcting properties.
+/// Decoded data must have canonical zero padding of at most four bits.
 ///
 /// [BIP-173]: https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki
 pub fn bech32_decode<E, F, G, H, T>(
@@ -118,11 +119,20 @@ where
     G: FnOnce(bech32::Hrp) -> Result<(), E>,
     H: FnOnce(bech32::Hrp, bech32::primitives::decode::ByteIter) -> Result<T, E>,
 {
-    CheckedHrpstring::new::<Bech32Long>(s)
-        .map_err(parse_err)
+    let parsed = CheckedHrpstring::new::<Bech32Long>(s)
         .and_then(|parsed| {
-            hrp_filter(parsed.hrp()).and_then(|()| data_parse(parsed.hrp(), parsed.byte_iter()))
+            // The checked checksum does not validate the zero padding discarded by byte_iter.
+            // InvalidLength is the closest representable error in the existing callback type;
+            // padding failure does not mean that the checksum itself failed.
+            parsed.validate_segwit_padding().map_err(|_| {
+                bech32::primitives::decode::CheckedHrpstringError::Checksum(
+                    bech32::primitives::decode::ChecksumError::InvalidLength,
+                )
+            })?;
+            Ok(parsed)
         })
+        .map_err(parse_err)?;
+    hrp_filter(parsed.hrp()).and_then(|()| data_parse(parsed.hrp(), parsed.byte_iter()))
 }
 
 /// `HPKE.SealBase(pk_recip, info, aad = "", plaintext)`
@@ -210,6 +220,40 @@ mod tests {
         )
         .unwrap();
         assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn bech32_rejects_noncanonical_padding() {
+        use bech32::{Fe32, Fe32IterExt};
+
+        let hrp = bech32::Hrp::parse_unchecked("test");
+        // Encode five-bit symbols directly so even the invalid padding has a valid checksum.
+        let decode = |data: &str| {
+            let encoded = data
+                .chars()
+                .map(|c| Fe32::from_char(c).unwrap())
+                .with_checksum::<super::Bech32Long>(&hrp)
+                .chars()
+                .collect::<String>();
+            bech32_decode(
+                &encoded,
+                |_| (),
+                |_| Ok(()),
+                |_, bytes| Ok(bytes.collect::<Vec<_>>()),
+            )
+        };
+
+        // Nonzero padding, and five, six, or seven unused bits.
+        for data in ["qqqqp", "q", "qqqqqq", "qqq"] {
+            assert_eq!(decode(data), Err(()), "{data}");
+        }
+        // All legal padding lengths, plus an empty payload.
+        for bytes in 0..=5 {
+            assert_eq!(
+                decode(&"q".repeat((bytes * 8usize).div_ceil(5))),
+                Ok(vec![0; bytes])
+            );
+        }
     }
 
     #[test]

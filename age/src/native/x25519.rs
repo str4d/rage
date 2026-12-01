@@ -56,7 +56,7 @@ impl std::str::FromStr for Identity {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                (hrp == SECRET_KEY_PREFIX)
+                (hrp.as_str() == SECRET_KEY_PREFIX.as_str())
                     .then_some(())
                     .ok_or("incorrect HRP")
             },
@@ -193,7 +193,7 @@ impl std::str::FromStr for Recipient {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                if hrp == PUBLIC_KEY_PREFIX {
+                if hrp.as_str() == PUBLIC_KEY_PREFIX.as_str() {
                     Ok(())
                 } else {
                     Err("incorrect HRP")
@@ -301,6 +301,28 @@ pub(crate) mod tests {
     fn pubkey_from_secret_key() {
         let key = TEST_SK.parse::<Identity>().unwrap();
         assert_eq!(key.to_public().to_string(), TEST_PK);
+    }
+
+    #[test]
+    fn native_key_hrp_case() {
+        use age_core::secrecy::ExposeSecret;
+
+        let key: Identity = TEST_SK.parse().unwrap();
+        assert_eq!(key.to_string().expose_secret(), TEST_SK);
+        assert!(matches!(
+            TEST_SK.to_lowercase().parse::<Identity>(),
+            Err("incorrect HRP")
+        ));
+
+        #[cfg(feature = "legacy")]
+        {
+            let recipient: Recipient = TEST_PK.parse().unwrap();
+            assert_eq!(recipient.to_string(), TEST_PK);
+            assert_eq!(
+                TEST_PK.to_uppercase().parse::<Recipient>(),
+                Err("incorrect HRP")
+            );
+        }
     }
 
     #[cfg(feature = "legacy")]

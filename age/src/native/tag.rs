@@ -58,7 +58,7 @@ impl std::str::FromStr for Recipient {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                (hrp == RECIPIENT_PREFIX)
+                (hrp.as_str() == RECIPIENT_PREFIX.as_str())
                     .then_some(())
                     .ok_or("incorrect HRP")
             },

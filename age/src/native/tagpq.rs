@@ -42,7 +42,7 @@ impl std::str::FromStr for Recipient {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                (hrp == RECIPIENT_PREFIX)
+                (hrp.as_str() == RECIPIENT_PREFIX.as_str())
                     .then_some(())
                     .ok_or("incorrect HRP")
             },
@@ -111,5 +111,9 @@ pub(crate) mod tests {
     fn recipient_encoding() {
         let recipient: Recipient = TEST_RECIPIENT.parse().unwrap();
         assert_eq!(recipient.to_string(), TEST_RECIPIENT);
+        assert!(matches!(
+            TEST_RECIPIENT.to_uppercase().parse::<Recipient>(),
+            Err("incorrect HRP")
+        ));
     }
 }
