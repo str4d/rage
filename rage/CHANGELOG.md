@@ -38,6 +38,7 @@ to 1.0.0 are beta releases.
   `AGE_PQC_WARNINGS=SILENCE_I_KNOW_ITS_NOT_SAFE` to suppress warnings.
 - On Unix, `rage -d -o FILE` now creates new plaintext files with mode `0o600`
   before applying the umask. Existing files retain their permissions.
+- Unused implicit Cargo dependency features have been removed.
 
 ## [0.11.4, 0.12.1] - 2026-07-14
 ### Fixed

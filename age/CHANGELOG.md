@@ -42,6 +42,7 @@ to 1.0.0 are beta releases.
 - `age::cli_common::ReadError` now abbreviates long recipients when displayed.
 - `age::scrypt::Recipient` now returns the `postquantum` label in its label set.
   It still cannot be combined with other recipients.
+- Unused implicit Cargo dependency features have been removed.
 
 ### Fixed
 - Bech32 key parsing again rejects nonzero or excessive trailing padding bits.

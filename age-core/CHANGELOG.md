@@ -11,6 +11,7 @@ to 1.0.0 are beta releases.
 ### Changed
 - MSRV is now 1.87.0.
 - Migrated to `chacha20poly1305 0.11`, `hpke 0.15`.
+- Unused implicit Cargo dependency features have been removed.
 
 ### Fixed
 - `age_core::primitives::bech32_decode` now rejects nonzero or excessive
