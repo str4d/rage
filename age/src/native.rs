@@ -3,10 +3,21 @@ use std::collections::HashSet;
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 
+pub mod pq;
 pub mod scrypt;
+#[cfg(feature = "legacy")]
 pub mod tag;
 pub mod tagpq;
+#[cfg(feature = "legacy-decrypt")]
 pub mod x25519;
+
+// Keep the HRPs available for CLI dispatch even when a recipient type is disabled.
+#[cfg(any(feature = "legacy-decrypt", feature = "cli-common"))]
+pub(crate) const X25519_RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age");
+pub(crate) const PQ_RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age1pq");
+#[cfg(any(feature = "legacy", feature = "cli-common"))]
+pub(crate) const TAG_RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age1tag");
+pub(crate) const TAGPQ_RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age1tagpq");
 
 fn static_tag(pk: &[u8]) -> [u8; 4] {
     Sha256::digest(pk)[..4]

@@ -27,6 +27,20 @@ jobs:
       - name: Verify working directory is clean
         run: git diff --exit-code
 
+  age-legacy:
+    name: Test age (${{ matrix.legacy || 'no legacy' }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        legacy: ['', legacy-decrypt, legacy]
+
+    steps:
+      - uses: actions/checkout@v4
+      # Test age in isolation: rage always enables age/legacy.
+      - run: >
+          cargo test --locked -p age --no-default-features
+          --features 'armor async cli-common plugin ssh unstable ${{ matrix.legacy }}'
+
   build:
     name: Build target ${{ matrix.target }}
     runs-on: ubuntu-latest

@@ -1,5 +1,8 @@
 //! The "tag" recipient type, native to age.
 
+// This module implements the deprecated classic tagged recipient for existing keys.
+#![allow(deprecated)]
+
 use std::collections::HashSet;
 use std::fmt;
 
@@ -18,7 +21,7 @@ use rand::{rand_core::UnwrapErr, rngs::SysRng};
 
 use crate::EncryptError;
 
-const RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age1tag");
+use super::TAG_RECIPIENT_PREFIX as RECIPIENT_PREFIX;
 
 const P256TAG_RECIPIENT_TAG: &str = "p256tag";
 const P256TAG_SALT: &str = "age-encryption.org/p256tag";
@@ -31,6 +34,13 @@ type Kem = hpke::kem::DhP256HkdfSha256;
 /// With knowledge of the recipient, it is possible to check if a stanza was addressed to
 /// a specific recipient before attempting decryption. This offers less privacy than the
 /// untagged recipient types.
+///
+/// Use [`crate::tagpq::Recipient`] for new tagged recipients; parse existing classic
+/// tagged recipients when compatibility is required.
+#[deprecated(
+    since = "0.13.0",
+    note = "Classic tagged recipients are not safe against future cryptographically-relevant quantum computers. Use age::tagpq::Recipient for new tagged recipients; keep existing recipients for compatibility."
+)]
 #[derive(Clone, PartialEq, Eq)]
 pub struct Recipient {
     /// Compressed encoding of the recipient public key.
@@ -48,7 +58,7 @@ impl std::str::FromStr for Recipient {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                (hrp == RECIPIENT_PREFIX)
+                (hrp.as_str() == RECIPIENT_PREFIX.as_str())
                     .then_some(())
                     .ok_or("incorrect HRP")
             },

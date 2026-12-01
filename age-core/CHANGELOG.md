@@ -12,6 +12,10 @@ to 1.0.0 are beta releases.
 - MSRV is now 1.87.0.
 - Migrated to `chacha20poly1305 0.11`, `hpke 0.15`.
 
+### Fixed
+- `age_core::primitives::bech32_decode` now rejects nonzero or excessive
+  trailing padding bits even when the Bech32 checksum is valid.
+
 ## [0.12.0] - 2026-07-13
 ### Added
 - `age_core::primitives`:

@@ -1,7 +1,6 @@
 //! The "scrypt" passphrase-based recipient type, native to age.
 
 use std::collections::HashSet;
-use std::iter;
 use std::time::Duration;
 
 use age_core::{
@@ -100,9 +99,9 @@ fn target_scrypt_work_factor() -> u8 {
 /// same file.
 ///
 /// This API should only be used with a passphrase that was provided by (or generated
-/// for) a human. For programmatic use cases, instead generate an [`x25519::Identity`].
+/// for) a human. For programmatic use cases, instead generate a [`pq::Identity`].
 ///
-/// [`x25519::Identity`]: crate::x25519::Identity
+/// [`pq::Identity`]: crate::pq::Identity
 pub struct Recipient {
     passphrase: SecretString,
     log_n: u8,
@@ -155,7 +154,8 @@ impl crate::Recipient for Recipient {
 
         let encoded_salt = BASE64_STANDARD_NO_PAD.encode(salt);
 
-        let label = Alphanumeric.sample_string(&mut rng, 32);
+        let mut labels = super::label_pq_only();
+        labels.insert(Alphanumeric.sample_string(&mut rng, 32));
 
         Ok((
             vec![Stanza {
@@ -163,7 +163,7 @@ impl crate::Recipient for Recipient {
                 args: vec![encoded_salt, format!("{}", self.log_n)],
                 body: encrypted_file_key,
             }],
-            iter::once(label).collect(),
+            labels,
         ))
     }
 }

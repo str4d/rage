@@ -16,7 +16,7 @@ use rand::{rand_core::UnwrapErr, rngs::SysRng};
 
 use crate::EncryptError;
 
-const RECIPIENT_PREFIX: bech32::Hrp = bech32::Hrp::parse_unchecked("age1tagpq");
+use super::TAGPQ_RECIPIENT_PREFIX as RECIPIENT_PREFIX;
 
 const MLKEM768P256TAG_RECIPIENT_TAG: &str = "mlkem768p256tag";
 const MLKEM768P256TAG_SALT: &str = "age-encryption.org/mlkem768p256tag";
@@ -42,7 +42,7 @@ impl std::str::FromStr for Recipient {
             s,
             |_| "invalid Bech32 encoding",
             |hrp| {
-                (hrp == RECIPIENT_PREFIX)
+                (hrp.as_str() == RECIPIENT_PREFIX.as_str())
                     .then_some(())
                     .ok_or("incorrect HRP")
             },
@@ -111,5 +111,9 @@ pub(crate) mod tests {
     fn recipient_encoding() {
         let recipient: Recipient = TEST_RECIPIENT.parse().unwrap();
         assert_eq!(recipient.to_string(), TEST_RECIPIENT);
+        assert!(matches!(
+            TEST_RECIPIENT.to_uppercase().parse::<Recipient>(),
+            Err("incorrect HRP")
+        ));
     }
 }

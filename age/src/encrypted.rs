@@ -132,10 +132,17 @@ impl<R: io::Read, C: Callbacks> Identity<R, C> {
         max_work_factor: Option<u8>,
     ) -> Result<Option<Self>, DecryptError> {
         let encrypted = EncryptedIdentity::from_buffer(data, callbacks, max_work_factor)?;
-        Ok(encrypted.map(|encrypted| Identity {
+        Ok(encrypted.map(|encrypted| Self::from_encrypted(encrypted, filename)))
+    }
+
+    pub(crate) fn from_encrypted(
+        encrypted: EncryptedIdentity<R, C>,
+        filename: Option<String>,
+    ) -> Self {
+        Self {
             state: Cell::new(IdentityState::Encrypted(encrypted)),
             filename,
-        }))
+        }
     }
 
     /// Returns the recipients contained within this encrypted identity.
@@ -222,17 +229,18 @@ impl<R: io::Read, C: Callbacks> crate::Identity for Identity<R, C> {
     }
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(all(
+    test,
+    feature = "armor",
+    feature = "legacy-decrypt",
+    any(feature = "legacy", feature = "cli-common")
+))]
+pub(crate) mod tests {
     use std::sync::{Arc, Mutex};
 
-    use age_core::secrecy::{ExposeSecret, SecretString};
+    use age_core::secrecy::SecretString;
 
-    use super::Identity;
-    use crate::{Callbacks, DecryptError, Identity as _, Recipient as _, x25519};
-
-    #[cfg(feature = "armor")]
-    use crate::armor::ArmoredReader;
+    use crate::{Callbacks, armor::ArmoredReader};
 
     const TEST_ENCRYPTED_IDENTITY_PASSPHRASE: &str = "foobar";
 
@@ -247,8 +255,6 @@ LMF6Cpgcg09C2gg4pcb4TFUWmDuxnZrfggrptOtyzC8O8aRuKPZqCGnzoWNOWl86
 fOrxrKTj7xCdNS3+OrCdnBC8Z9cKDxjCGWW3fkjLsYha0Jo=
 -----END AGE ENCRYPTED FILE-----
 ";
-
-    const TEST_RECIPIENT: &str = "age1ysxuaeqlk7xd8uqsh8lsnfwt9jzzjlqf49ruhpjrrj5yatlcuf7qke4pqe";
 
     #[derive(Clone)]
     struct MockCallbacks(Arc<Mutex<Option<Option<&'static str>>>>);
@@ -284,11 +290,28 @@ fOrxrKTj7xCdNS3+OrCdnBC8Z9cKDxjCGWW3fkjLsYha0Jo=
         }
     }
 
-    #[test]
-    #[cfg(feature = "armor")]
-    fn round_trip() {
-        use age_core::format::FileKey;
+    #[cfg(feature = "cli-common")]
+    pub(crate) fn encrypted_classic_identity()
+    -> super::EncryptedIdentity<impl std::io::Read, impl Callbacks> {
+        super::EncryptedIdentity::from_buffer(
+            ArmoredReader::new(TEST_ENCRYPTED_IDENTITY.as_bytes()),
+            MockCallbacks::new(Some(TEST_ENCRYPTED_IDENTITY_PASSPHRASE)),
+            None,
+        )
+        .unwrap()
+        .unwrap()
+    }
 
+    #[cfg(feature = "legacy")]
+    #[test]
+    #[allow(deprecated)] // Cover encrypted identities using existing classic recipients.
+    fn round_trip() {
+        use super::Identity;
+        use crate::{DecryptError, Identity as _, Recipient as _, x25519};
+        use age_core::{format::FileKey, secrecy::ExposeSecret};
+
+        const TEST_RECIPIENT: &str =
+            "age1ysxuaeqlk7xd8uqsh8lsnfwt9jzzjlqf49ruhpjrrj5yatlcuf7qke4pqe";
         let pk: x25519::Recipient = TEST_RECIPIENT.parse().unwrap();
         let file_key = FileKey::new(Box::new([12; 16]));
         let (wrapped, labels) = pk.wrap_file_key(&file_key).unwrap();

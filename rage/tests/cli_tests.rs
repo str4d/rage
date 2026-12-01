@@ -1,6 +1,36 @@
 #[test]
+fn keygen_pq_is_generation_only() {
+    use std::process::{Command, Stdio};
+
+    let keygen = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rage-keygen"))
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let converted = keygen(&["-y", "tests/cmd/rage/decrypt-stdin-stdout-short.in/key.txt"]);
+    assert!(
+        converted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&converted.stderr)
+    );
+    assert!(converted.stdout.starts_with(b"age1"));
+    for flag in ["--pq", "--pq=true", "--pq=false"] {
+        let out = keygen(&["-y", flag]);
+        assert_eq!(out.status.code(), Some(2), "{flag}");
+        assert!(out.stdout.is_empty());
+        assert!(keygen(&[flag]).status.success());
+    }
+}
+
+#[test]
 fn cli_tests() {
     let tests = trycmd::TestCases::new();
+    // Empty values select the CLI defaults, regardless of the caller's policy.
+    tests
+        .env("AGE_PQC_REQUIRED", "")
+        .env("AGE_PQC_WARNINGS", "");
 
     tests.case("tests/cmd/*/*.toml");
 
@@ -60,6 +90,8 @@ fn unix_output_file_modes() {
 
     fn rage(args: &[&OsStr]) -> Output {
         Command::new("/bin/sh")
+            .env_remove("AGE_PQC_REQUIRED")
+            .env_remove("AGE_PQC_WARNINGS")
             .args(["-c", "umask 027; exec \"$@\"", "sh"])
             .arg(env!("CARGO_BIN_EXE_rage"))
             .args(args)

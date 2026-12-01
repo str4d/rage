@@ -60,10 +60,10 @@ impl Encryptor {
     /// Anyone with the passphrase can decrypt the file.
     ///
     /// This API should only be used with a passphrase that was provided by (or generated
-    /// for) a human. For programmatic use cases, instead generate an [`x25519::Identity`]
-    /// and then use [`Encryptor::with_recipients`].
+    /// for) a human. For programmatic use cases, instead generate a [`pq::Identity`] and
+    /// then use [`Encryptor::with_recipients`].
     ///
-    /// [`x25519::Identity`]: crate::x25519::Identity
+    /// [`pq::Identity`]: crate::pq::Identity
     pub fn with_user_passphrase(passphrase: SecretString) -> Self {
         Self::with_recipients(iter::once(&scrypt::Recipient::new(passphrase) as _))
             .expect("no errors can occur with this recipient set")
@@ -193,6 +193,20 @@ impl<R> Decryptor<R> {
             })
         } else {
             Err(DecryptError::InvalidHeader)
+        }
+    }
+
+    /// Checks if the parsed header contains a recipient stanza with this tag.
+    ///
+    /// Returns:
+    /// - `Some(true)` if a recipient stanza with this tag exists.
+    /// - `Some(false)` if no recipient stanza with this tag exists.
+    /// - `None` if the header version is unknown (and thus the stanzas cannot be
+    ///   inspected).
+    pub fn has_recipient_stanza_tag(&self, tag: &str) -> Option<bool> {
+        match &self.header {
+            Header::V1(header) => Some(header.has_recipient_stanza_tag(tag)),
+            Header::Unknown(_) => None,
         }
     }
 
@@ -337,25 +351,32 @@ impl<R: AsyncBufRead + Unpin> Decryptor<R> {
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // Test decryption and encryption with existing classic and SSH keys.
 mod tests {
+    #[cfg(feature = "legacy")]
     use std::collections::HashSet;
+
     use std::io::{BufReader, Read, Write};
     use std::iter;
 
     use age_core::secrecy::SecretString;
 
     use super::{Decryptor, Encryptor};
-    use crate::{EncryptError, Identity, Recipient, identity::IdentityFile, scrypt, x25519};
+    use crate::{Identity, Recipient, identity::IdentityFile, pq, scrypt};
+
+    #[cfg(feature = "legacy")]
+    use crate::{EncryptError, x25519};
 
     #[cfg(feature = "async")]
-    use futures::{
-        Future,
-        io::{AsyncRead, AsyncWrite},
-        pin_mut,
-        task::Poll,
+    use {
+        futures::{
+            Future,
+            io::{AsyncRead, AsyncWrite},
+            pin_mut,
+            task::Poll,
+        },
+        futures_test::task::noop_context,
     };
-    #[cfg(feature = "async")]
-    use futures_test::task::noop_context;
 
     fn recipient_round_trip<'a>(
         recipients: impl Iterator<Item = &'a dyn Recipient>,
@@ -449,6 +470,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "legacy")]
     fn x25519_round_trip() {
         let buf = BufReader::new(crate::x25519::tests::TEST_SK.as_bytes());
         let f = IdentityFile::from_buffer(buf).unwrap();
@@ -459,12 +481,35 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "async")]
+    #[cfg(all(feature = "async", feature = "legacy"))]
     #[test]
     fn x25519_async_round_trip() {
         let buf = BufReader::new(crate::x25519::tests::TEST_SK.as_bytes());
         let f = IdentityFile::from_buffer(buf).unwrap();
         let pk: x25519::Recipient = crate::x25519::tests::TEST_PK.parse().unwrap();
+        recipient_async_round_trip(
+            iter::once(&pk as _),
+            f.into_identities().unwrap().iter().map(|i| i.as_ref() as _),
+        );
+    }
+
+    #[test]
+    fn pq_round_trip() {
+        let buf = BufReader::new(crate::pq::tests::TEST_IDENTITY.as_bytes());
+        let f = IdentityFile::from_buffer(buf).unwrap();
+        let pk: pq::Recipient = crate::pq::tests::TEST_RECIPIENT.parse().unwrap();
+        recipient_round_trip(
+            iter::once(&pk as _),
+            f.into_identities().unwrap().iter().map(|i| i.as_ref() as _),
+        );
+    }
+
+    #[cfg(feature = "async")]
+    #[test]
+    fn pq_async_round_trip() {
+        let buf = BufReader::new(crate::pq::tests::TEST_IDENTITY.as_bytes());
+        let f = IdentityFile::from_buffer(buf).unwrap();
+        let pk: pq::Recipient = crate::pq::tests::TEST_RECIPIENT.parse().unwrap();
         recipient_async_round_trip(
             iter::once(&pk as _),
             f.into_identities().unwrap().iter().map(|i| i.as_ref() as _),
@@ -500,7 +545,7 @@ mod tests {
         assert_eq!(&decrypted[..], &test_msg[..]);
     }
 
-    #[cfg(feature = "ssh")]
+    #[cfg(all(feature = "legacy", feature = "ssh"))]
     #[test]
     fn ssh_rsa_round_trip() {
         let buf = BufReader::new(crate::ssh::identity::tests::TEST_SSH_RSA_SK.as_bytes());
@@ -511,7 +556,7 @@ mod tests {
         recipient_round_trip(iter::once(&pk as _), iter::once(&sk as &dyn Identity));
     }
 
-    #[cfg(all(feature = "ssh", feature = "async"))]
+    #[cfg(all(feature = "legacy", feature = "ssh", feature = "async"))]
     #[test]
     fn ssh_rsa_async_round_trip() {
         let buf = BufReader::new(crate::ssh::identity::tests::TEST_SSH_RSA_SK.as_bytes());
@@ -522,7 +567,7 @@ mod tests {
         recipient_async_round_trip(iter::once(&pk as _), iter::once(&sk as &dyn Identity));
     }
 
-    #[cfg(feature = "ssh")]
+    #[cfg(all(feature = "legacy", feature = "ssh"))]
     #[test]
     fn ssh_ed25519_round_trip() {
         let buf = BufReader::new(crate::ssh::identity::tests::TEST_SSH_ED25519_SK.as_bytes());
@@ -533,7 +578,7 @@ mod tests {
         recipient_round_trip(iter::once(&pk as _), iter::once(&sk as &dyn Identity));
     }
 
-    #[cfg(all(feature = "ssh", feature = "async"))]
+    #[cfg(all(feature = "legacy", feature = "ssh", feature = "async"))]
     #[test]
     fn ssh_ed25519_async_round_trip() {
         let buf = BufReader::new(crate::ssh::identity::tests::TEST_SSH_ED25519_SK.as_bytes());
@@ -545,6 +590,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "legacy")]
     fn mixed_recipient_and_passphrase() {
         let pk: x25519::Recipient = crate::x25519::tests::TEST_PK.parse().unwrap();
         let passphrase =
@@ -558,8 +604,10 @@ mod tests {
         ));
     }
 
+    #[cfg(feature = "legacy")]
     struct IncompatibleRecipient(crate::x25519::Recipient);
 
+    #[cfg(feature = "legacy")]
     impl Recipient for IncompatibleRecipient {
         fn wrap_file_key(
             &self,
@@ -573,6 +621,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "legacy")]
     fn incompatible_recipients() {
         let pk: x25519::Recipient = crate::x25519::tests::TEST_PK.parse().unwrap();
         let incompatible = IncompatibleRecipient(pk.clone());

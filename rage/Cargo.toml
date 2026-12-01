@@ -105,7 +105,8 @@ maintenance = { status = "experimental" }
 
 [dependencies]
 # rage and rage-keygen dependencies
-age = { workspace = true, features = ["armor", "cli-common", "plugin"] }
+age = { workspace = true, features = ["armor", "cli-common", "legacy", "plugin"] }
+age-core.workspace = true
 chrono.workspace = true
 clap = { workspace = true, features = ["string", "unstable-styles"] }
 console.workspace = true

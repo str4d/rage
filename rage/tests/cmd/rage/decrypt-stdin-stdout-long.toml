@@ -13,4 +13,6 @@ lSiwRx/aM1DKaZO0CMmYQkoM2tPReA==
 stdout = """
 Test plaintext.
 """
-stderr = ""
+stderr = """
+[..]https://age-encryption.org/pq-warning
+"""

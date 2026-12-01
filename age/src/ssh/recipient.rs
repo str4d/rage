@@ -1,41 +1,60 @@
-use std::collections::HashSet;
 use std::fmt;
 
-use age_core::{
-    format::{FileKey, Stanza},
-    primitives::{aead_encrypt, hkdf},
-    secrecy::ExposeSecret,
-};
-use base64::{
-    Engine,
-    prelude::{BASE64_STANDARD, BASE64_STANDARD_NO_PAD},
-};
+#[cfg(feature = "legacy")]
+use std::collections::HashSet;
+
+use base64::{Engine, prelude::BASE64_STANDARD};
 use curve25519_dalek::edwards::EdwardsPoint;
-use nom::{
-    IResult, Parser,
-    branch::alt,
-    bytes::streaming::{is_not, tag},
-    combinator::map_opt,
-    sequence::{pair, preceded, separated_pair},
+
+#[cfg(feature = "legacy")]
+use {
+    age_core::{
+        format::{FileKey, Stanza},
+        primitives::{aead_encrypt, hkdf},
+        secrecy::ExposeSecret,
+    },
+    base64::prelude::BASE64_STANDARD_NO_PAD,
+    nom::{
+        IResult, Parser,
+        branch::alt,
+        bytes::streaming::{is_not, tag},
+        combinator::map_opt,
+        sequence::{pair, preceded, separated_pair},
+    },
+    rand::{rand_core::UnwrapErr, rngs::SysRng},
+    rsa::Oaep,
+    sha2::Sha256,
+    x25519_dalek::{EphemeralSecret, PublicKey as X25519PublicKey, StaticSecret},
 };
-use rand::{rand_core::UnwrapErr, rngs::SysRng};
-use rsa::Oaep;
-use sha2::Sha256;
-use x25519_dalek::{EphemeralSecret, PublicKey as X25519PublicKey, StaticSecret};
 
 use super::{
-    EncryptedKey, SSH_ED25519_KEY_PREFIX, SSH_ED25519_RECIPIENT_KEY_LABEL,
-    SSH_ED25519_RECIPIENT_TAG, SSH_RSA_KEY_PREFIX, SSH_RSA_OAEP_LABEL, SSH_RSA_RECIPIENT_TAG,
-    UnsupportedKey,
+    EncryptedKey, SSH_ED25519_KEY_PREFIX, SSH_RSA_KEY_PREFIX, UnsupportedKey,
     identity::{Identity, UnencryptedKey},
-    read_ssh, ssh_tag,
+    read_ssh,
 };
-use crate::{
-    error::EncryptError,
-    util::read::{encoded_str, str_while_encoded},
+
+#[cfg(feature = "legacy")]
+use {
+    super::{
+        SSH_ED25519_RECIPIENT_KEY_LABEL, SSH_ED25519_RECIPIENT_TAG, SSH_RSA_OAEP_LABEL,
+        SSH_RSA_RECIPIENT_TAG, ssh_tag,
+    },
+    crate::{
+        error::EncryptError,
+        util::read::{encoded_str, str_while_encoded},
+    },
 };
 
 /// A key that can be used to encrypt a file to a recipient.
+///
+/// SSH recipients are not safe against future cryptographically-relevant quantum
+/// computers. Use [`pq::Recipient`] for new encryption.
+///
+/// [`pq::Recipient`]: crate::pq::Recipient
+#[deprecated(
+    since = "0.13.0",
+    note = "SSH recipients are not safe against future cryptographically-relevant quantum computers. Use age::pq::Recipient for new encryption; keep existing recipients for compatibility."
+)]
 #[derive(Clone, Debug)]
 pub enum Recipient {
     /// An ssh-rsa public key.
@@ -62,6 +81,7 @@ pub enum ParseRecipientKeyError {
     Unsupported(String),
 }
 
+#[cfg(feature = "legacy")]
 impl std::str::FromStr for Recipient {
     type Err = ParseRecipientKeyError;
 
@@ -130,6 +150,7 @@ impl TryFrom<Identity> for Recipient {
     }
 }
 
+#[cfg(feature = "legacy")]
 impl crate::Recipient for Recipient {
     fn wrap_file_key(
         &self,
@@ -192,6 +213,7 @@ impl crate::Recipient for Recipient {
     }
 }
 
+#[cfg(feature = "legacy")]
 fn ssh_rsa_pubkey(input: &str) -> IResult<&str, Result<Recipient, ParseRecipientKeyError>> {
     preceded(
         pair(tag(SSH_RSA_KEY_PREFIX), tag(" ")),
@@ -206,6 +228,7 @@ fn ssh_rsa_pubkey(input: &str) -> IResult<&str, Result<Recipient, ParseRecipient
     .parse(input)
 }
 
+#[cfg(feature = "legacy")]
 fn ssh_ed25519_pubkey(input: &str) -> IResult<&str, Result<Recipient, ParseRecipientKeyError>> {
     preceded(
         pair(tag(SSH_ED25519_KEY_PREFIX), tag(" ")),
@@ -220,6 +243,7 @@ fn ssh_ed25519_pubkey(input: &str) -> IResult<&str, Result<Recipient, ParseRecip
     .parse(input)
 }
 
+#[cfg(feature = "legacy")]
 fn ssh_ignore_pubkey(input: &str) -> IResult<&str, Result<Recipient, ParseRecipientKeyError>> {
     // We rely on the invariant that SSH public keys are always of the form
     // `key_type Base64(string(key_type) || ...)` to detect valid pubkeys.
@@ -238,7 +262,7 @@ fn ssh_ignore_pubkey(input: &str) -> IResult<&str, Result<Recipient, ParseRecipi
     .parse(input)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "legacy"))]
 pub(crate) mod tests {
     use base64::{Engine, prelude::BASE64_STANDARD};
     use cookie_factory::gen_simple;

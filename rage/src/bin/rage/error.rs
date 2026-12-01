@@ -124,6 +124,7 @@ pub(crate) enum DecryptError {
     PassphraseTimedOut,
     #[cfg(not(unix))]
     PassphraseWithoutFileArgument,
+    PostquantumRequired(&'static str),
     RecipientFlag,
     RecipientsFileFlag,
 }
@@ -191,6 +192,9 @@ impl fmt::Display for DecryptError {
             DecryptError::PassphraseWithoutFileArgument => {
                 wfl!(f, "err-dec-passphrase-without-file-win")
             }
+            DecryptError::PostquantumRequired(stanza) => {
+                wfl!(f, "err-dec-pqc-required", stanza = stanza.to_string())
+            }
             DecryptError::RecipientFlag => {
                 wlnfl!(f, "err-dec-recipient-flag")?;
                 wfl!(f, "rec-dec-recipient-flag")
@@ -207,6 +211,8 @@ pub(crate) enum Error {
     Decryption(DecryptError),
     Encryption(EncryptError),
     IdentityFlagAmbiguous,
+    InvalidPqcRequired,
+    InvalidPqcWarnings,
     MixedEncryptAndDecrypt,
     SameInputAndOutput(String),
 }
@@ -231,6 +237,8 @@ impl fmt::Debug for Error {
             Error::Decryption(e) => writeln!(f, "{e}")?,
             Error::Encryption(e) => writeln!(f, "{e}")?,
             Error::IdentityFlagAmbiguous => wlnfl!(f, "err-identity-ambiguous")?,
+            Error::InvalidPqcRequired => wlnfl!(f, "err-invalid-pqc-required")?,
+            Error::InvalidPqcWarnings => wlnfl!(f, "err-invalid-pqc-warnings")?,
             Error::MixedEncryptAndDecrypt => wlnfl!(f, "err-mixed-encrypt-decrypt")?,
             Error::SameInputAndOutput(filename) => {
                 wlnfl!(f, "err-same-input-and-output", filename = filename.as_str())?

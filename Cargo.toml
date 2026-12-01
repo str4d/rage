@@ -15,7 +15,7 @@ repository = "https://github.com/str4d/rage"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-age = { version = "0.12.1", path = "age" }
+age = { version = "0.12.1", path = "age", default-features = false }
 age-core = { version = "0.12.0", path = "age-core" }
 
 # Dependencies required by the age specification:
@@ -47,7 +47,7 @@ hmac = "0.13"
 sha2 = "0.11"
 
 # - HPKE from RFC 9180
-hpke = { version = "0.15", default-features = false, features = [
+hpke = { version = "0.15.2", default-features = false, features = [
     "alloc",
     "chacha",
 ] }

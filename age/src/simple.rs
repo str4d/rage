@@ -15,6 +15,11 @@ use crate::armor::{ArmoredReader, ArmoredWriter, Format};
 ///
 /// This function returns binary ciphertext. To obtain an ASCII-armored text string, use
 /// [`encrypt_and_armor`].
+///
+#[cfg_attr(
+    not(feature = "armor"),
+    doc = "[`encrypt_and_armor`]: https://docs.rs/age/latest/age/fn.encrypt_and_armor.html"
+)]
 pub fn encrypt(recipient: &impl Recipient, plaintext: &[u8]) -> Result<Vec<u8>, EncryptError> {
     let encryptor =
         Encryptor::with_recipients(iter::once(recipient as _)).expect("we provided a recipient");
@@ -58,6 +63,11 @@ pub fn encrypt_and_armor(
 ///
 /// To attempt decryption with more than one identity, use [`Decryptor`] (as well as
 /// [`ArmoredReader`] if the `armor` feature flag is enabled).
+///
+#[cfg_attr(
+    not(feature = "armor"),
+    doc = "[`ArmoredReader`]: https://docs.rs/age/latest/age/armor/struct.ArmoredReader.html"
+)]
 pub fn decrypt(identity: &impl Identity, ciphertext: &[u8]) -> Result<Vec<u8>, DecryptError> {
     #[cfg(feature = "armor")]
     let decryptor = Decryptor::new_buffered(ArmoredReader::new(ciphertext))?;
@@ -73,14 +83,18 @@ pub fn decrypt(identity: &impl Identity, ciphertext: &[u8]) -> Result<Vec<u8>, D
 }
 
 #[cfg(test)]
+#[allow(deprecated)] // Cover the classic-key compatibility APIs.
 mod tests {
     use super::{decrypt, encrypt};
+    use crate::pq;
+    #[cfg(feature = "legacy")]
     use crate::x25519;
 
     #[cfg(feature = "armor")]
     use super::encrypt_and_armor;
 
     #[test]
+    #[cfg(feature = "legacy")]
     fn x25519_round_trip() {
         let sk: x25519::Identity = crate::x25519::tests::TEST_SK.parse().unwrap();
         let pk: x25519::Recipient = crate::x25519::tests::TEST_PK.parse().unwrap();
@@ -93,9 +107,35 @@ mod tests {
 
     #[cfg(feature = "armor")]
     #[test]
+    #[cfg(feature = "legacy")]
     fn x25519_round_trip_armor() {
         let sk: x25519::Identity = crate::x25519::tests::TEST_SK.parse().unwrap();
         let pk: x25519::Recipient = crate::x25519::tests::TEST_PK.parse().unwrap();
+        let test_msg = b"This is a test message. For testing.";
+
+        let encrypted = encrypt_and_armor(&pk, test_msg).unwrap();
+        assert!(encrypted.starts_with("-----BEGIN AGE ENCRYPTED FILE-----"));
+
+        let decrypted = decrypt(&sk, encrypted.as_bytes()).unwrap();
+        assert_eq!(&decrypted[..], &test_msg[..]);
+    }
+
+    #[test]
+    fn pq_round_trip() {
+        let sk: pq::Identity = crate::pq::tests::TEST_IDENTITY.parse().unwrap();
+        let pk: pq::Recipient = crate::pq::tests::TEST_RECIPIENT.parse().unwrap();
+        let test_msg = b"This is a test message. For testing.";
+
+        let encrypted = encrypt(&pk, test_msg).unwrap();
+        let decrypted = decrypt(&sk, &encrypted).unwrap();
+        assert_eq!(&decrypted[..], &test_msg[..]);
+    }
+
+    #[cfg(feature = "armor")]
+    #[test]
+    fn pq_round_trip_armor() {
+        let sk: pq::Identity = crate::pq::tests::TEST_IDENTITY.parse().unwrap();
+        let pk: pq::Recipient = crate::pq::tests::TEST_RECIPIENT.parse().unwrap();
         let test_msg = b"This is a test message. For testing.";
 
         let encrypted = encrypt_and_armor(&pk, test_msg).unwrap();

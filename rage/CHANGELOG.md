@@ -12,9 +12,30 @@ to 1.0.0 are beta releases.
 
 ## [Unreleased]
 
+### Added
+- Support for new native age recipient types:
+  - `age1pq1..`
+- `--pq` option to `rage-keygen`.
+- `AGE_PQC_REQUIRED` environment variable for `rage` and `rage-mount`, with the
+  following allowed values:
+  - `YES` requires post-quantum recipients for encryption (fail-closed), and
+    rejects files with recognized classic recipient stanzas on decryption
+    (fail-open on unknown stanza kinds).
+  - `ALLOW_ONLY_DECRYPT` applies only the encryption requirement.
+  - `ALLOW_INSECURE` (the default when unset or empty) does not apply any
+    requirements (the previous behaviour).
+
 ### Changed
 - MSRV is now 1.87.0.
 - MSRV for `rage-mount` (behind the `mount` feature flag) is now 1.88.0.
+- Invalid native `pq`, `tag`, and `tagpq` recipients are now reported as errors
+  instead of being passed to an external plugin with the same name.
+- `rage-keygen` now generates hybrid post-quantum keys by default. The prior
+  classic identities can be generated with `rage-keygen --pq=false`.
+- `rage` and `rage-mount` now warn on standard error when an operation is
+  allowed but would have been rejected by `AGE_PQC_REQUIRED=YES`. Set
+  `AGE_PQC_WARNINGS=VERBOSE` for more detail, or
+  `AGE_PQC_WARNINGS=SILENCE_I_KNOW_ITS_NOT_SAFE` to suppress warnings.
 - On Unix, `rage -d -o FILE` now creates new plaintext files with mode `0o600`
   before applying the umask. Existing files retain their permissions.
 
