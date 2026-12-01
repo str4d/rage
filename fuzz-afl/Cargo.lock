@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "age"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "age-core",
  "base64",
@@ -42,6 +42,7 @@ dependencies = [
  "pin-project",
  "rand",
  "rust-embed",
+ "salsa20",
  "scrypt",
  "sha2",
  "sha3",
@@ -52,7 +53,7 @@ dependencies = [
 
 [[package]]
 name = "age-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64ct",
  "bech32",
@@ -180,6 +181,7 @@ dependencies = [
  "block-buffer",
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]

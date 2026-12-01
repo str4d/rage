@@ -1,7 +1,7 @@
 [package]
 name = "age"
-description = "[BETA] A simple, secure, and modern encryption library."
-version = "0.12.1"
+description = "A simple, secure, and modern encryption library."
+version = "0.13.0"
 authors.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -50,7 +50,7 @@ bech32.workspace = true
 cipher = { version = "0.5", features = ["alloc", "zeroize"] }
 cookie-factory.workspace = true
 hkdf.workspace = true
-hpke = { workspace = true, features = ["mlkem", "nistp", "x25519"] }
+hpke.workspace = true
 i18n-embed-fl.workspace = true
 ml-kem.workspace = true
 nom.workspace = true

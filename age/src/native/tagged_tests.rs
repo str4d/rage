@@ -20,7 +20,6 @@ use hmac::{Hmac, Mac};
 use hpke::{Deserializable, Kem as _, Serializable};
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use sha2::{Digest, Sha256};
-use zeroize::Zeroize;
 
 use crate::{DecryptError, Decryptor, Encryptor, Identity as _, Recipient as _};
 
@@ -172,10 +171,9 @@ impl<S: Scheme> crate::Identity for TestIdentity<S> {
         };
         match hpke_open::<S::Kem>(&enc, &self.sk, salt.as_bytes(), &stanza.body) {
             Err(hpke::HpkeError::DecapError) => Some(Err(DecryptError::InvalidHeader)),
-            res => res.ok().map(|mut pt| {
+            res => res.ok().map(|pt| {
                 Ok(FileKey::init_with_mut(|file_key| {
-                    file_key.copy_from_slice(&pt);
-                    pt.zeroize();
+                    file_key.copy_from_slice(pt.expose_secret());
                 }))
             }),
         }
