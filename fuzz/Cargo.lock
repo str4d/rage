@@ -33,6 +33,7 @@ dependencies = [
  "pin-project",
  "rand",
  "rust-embed",
+ "salsa20",
  "scrypt",
  "sha2",
  "sha3",
@@ -191,6 +192,7 @@ dependencies = [
  "block-buffer",
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
