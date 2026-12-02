@@ -9,6 +9,12 @@ and this project adheres to Rust's notion of
 to 1.0.0 are beta releases.
 
 ## [Unreleased]
+### Fixed
+- `age::cli_common` passphrase and confirmation prompts no longer fail when the
+  installed `pinentry` does not implement the optional `SETTIMEOUT` or
+  `SETREPEAT` commands (for example pinentry 0.8.1). The dialog is retried
+  without `SETTIMEOUT`, and if `pinentry` still cannot ask, the prompt falls
+  back to the terminal.
 
 ## [0.13.0] - 2026-12-01
 ### Added

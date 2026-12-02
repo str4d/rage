@@ -28,6 +28,46 @@ pub use recipients::read_recipients;
 
 const BIP39_WORDLIST: &str = include_str!("../assets/bip39-english.txt");
 
+/// `GPG_ERR_UNKNOWN_COMMAND` from `libgpg-error`.
+///
+/// Assuan servers return this when they do not implement a command. `SETTIMEOUT`
+/// and `SETREPEAT` are optional pinentry commands: pinentry 0.8.1 implements
+/// neither, and several later pinentry builds still omit `SETTIMEOUT`.
+const GPG_ERR_UNKNOWN_COMMAND: u16 = 275;
+
+fn is_unknown_command(err: &pinentry::Error) -> bool {
+    match err {
+        pinentry::Error::Gpg(gpg) => gpg.code() == GPG_ERR_UNKNOWN_COMMAND,
+        _ => false,
+    }
+}
+
+/// Runs a pinentry dialog, then retries it once without `SETTIMEOUT` when the
+/// binary reports that it does not understand a command.
+///
+/// `dialog(true)` enables the timeout. The retry exists because pinentry replies
+/// to an unimplemented `SETTIMEOUT` before showing a prompt, which would
+/// otherwise abort passphrase entry.
+fn with_optional_timeout<T>(
+    dialog: impl Fn(bool) -> Option<pinentry::Result<T>>,
+) -> Option<pinentry::Result<T>> {
+    let result = dialog(true)?;
+    if result.as_ref().is_err_and(is_unknown_command) {
+        Some(dialog(false).unwrap_or(result))
+    } else {
+        Some(result)
+    }
+}
+
+fn open_passphrase_input<'a>() -> Option<PassphraseInput<'a>> {
+    // Check for the pinentry environment variable. If it's not present try to use the default
+    // binary.
+    match std::env::var("PINENTRY_PROGRAM") {
+        Ok(pinentry) => PassphraseInput::with_binary(pinentry),
+        Err(_) => PassphraseInput::with_default_binary(),
+    }
+}
+
 /// A guard that helps to ensure that standard input is only used once.
 pub struct StdinGuard {
     stdin_used: bool,
@@ -57,25 +97,36 @@ impl StdinGuard {
 }
 
 fn confirm(query: &str, ok: &str, cancel: Option<&str>) -> pinentry::Result<bool> {
-    if let Some(mut input) = ConfirmationDialog::with_default_binary() {
+    let pinentry_result = with_optional_timeout(|with_timeout| {
         // pinentry binary is available!
-        input.with_ok(ok).with_timeout(30);
+        let mut input = ConfirmationDialog::with_default_binary()?;
+        input.with_ok(ok);
         if let Some(cancel) = cancel {
             input.with_cancel(cancel);
         }
-        input.confirm(query)
-    } else {
-        // Fall back to CLI interface.
-        let term = console::Term::stderr();
-        let initial = format!("{query}: (y/n) ");
-        loop {
-            term.write_str(&initial)?;
-            let response = term.read_line()?.to_lowercase();
-            if ["y", "yes"].contains(&response.as_str()) {
-                break Ok(true);
-            } else if ["n", "no"].contains(&response.as_str()) {
-                break Ok(false);
-            }
+        if with_timeout {
+            input.with_timeout(30);
+        }
+        Some(input.confirm(query))
+    });
+    match pinentry_result {
+        // The binary does not implement the dialog (for example, it rejected
+        // SETTIMEOUT and the retry still failed). Ask on the terminal instead.
+        Some(Err(e)) if is_unknown_command(&e) => {}
+        Some(result) => return result,
+        None => {}
+    }
+
+    // Fall back to CLI interface.
+    let term = console::Term::stderr();
+    let initial = format!("{query}: (y/n) ");
+    loop {
+        term.write_str(&initial)?;
+        let response = term.read_line()?.to_lowercase();
+        if ["y", "yes"].contains(&response.as_str()) {
+            break Ok(true);
+        } else if ["n", "no"].contains(&response.as_str()) {
+            break Ok(false);
         }
     }
 }
@@ -102,52 +153,52 @@ pub fn read_secret(
     prompt: &str,
     confirm: Option<&str>,
 ) -> pinentry::Result<SecretString> {
-    // Check for the pinentry environment variable. If it's not present try to use the default
-    // binary.
-    let input = if let Ok(pinentry) = std::env::var("PINENTRY_PROGRAM") {
-        PassphraseInput::with_binary(pinentry)
-    } else {
-        PassphraseInput::with_default_binary()
-    };
-
-    if let Some(mut input) = input {
+    let mismatch_error = fl!("cli-secret-input-mismatch");
+    let empty_error = fl!("cli-secret-input-required");
+    let pinentry_result = with_optional_timeout(|with_timeout| {
         // User-set or default pinentry binary is available!
-        let mismatch_error = fl!("cli-secret-input-mismatch");
-        let empty_error = fl!("cli-secret-input-required");
-        input
-            .with_description(description)
-            .with_prompt(prompt)
-            .with_timeout(30);
+        let mut input = open_passphrase_input()?;
+        input.with_description(description).with_prompt(prompt);
+        if with_timeout {
+            input.with_timeout(30);
+        }
         if let Some(confirm_prompt) = confirm {
             input.with_confirmation(confirm_prompt, &mismatch_error);
         } else {
             input.required(&empty_error);
         }
-        input.interact()
-    } else {
-        // Fall back to CLI interface.
-        let passphrase = prompt_password(format!("{description}: ")).map(SecretString::from)?;
-        if let Some(confirm_prompt) = confirm {
-            let confirm_passphrase =
-                prompt_password(format!("{confirm_prompt}: ")).map(SecretString::from)?;
-
-            if !bool::from(
-                passphrase
-                    .expose_secret()
-                    .as_bytes()
-                    .ct_eq(confirm_passphrase.expose_secret().as_bytes()),
-            ) {
-                return Err(pinentry::Error::Io(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    fl!("cli-secret-input-mismatch"),
-                )));
-            }
-        } else if passphrase.expose_secret().is_empty() {
-            return Err(pinentry::Error::Cancelled);
-        }
-
-        Ok(passphrase)
+        Some(input.interact())
+    });
+    match pinentry_result {
+        // pinentry 0.8.1 rejects SETREPEAT, which is how passphrase confirmation
+        // is requested. Keep the confirmation by asking on the terminal.
+        Some(Err(e)) if is_unknown_command(&e) => {}
+        Some(result) => return result,
+        None => {}
     }
+
+    // Fall back to CLI interface.
+    let passphrase = prompt_password(format!("{description}: ")).map(SecretString::from)?;
+    if let Some(confirm_prompt) = confirm {
+        let confirm_passphrase =
+            prompt_password(format!("{confirm_prompt}: ")).map(SecretString::from)?;
+
+        if !bool::from(
+            passphrase
+                .expose_secret()
+                .as_bytes()
+                .ct_eq(confirm_passphrase.expose_secret().as_bytes()),
+        ) {
+            return Err(pinentry::Error::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                fl!("cli-secret-input-mismatch"),
+            )));
+        }
+    } else if passphrase.expose_secret().is_empty() {
+        return Err(pinentry::Error::Cancelled);
+    }
+
+    Ok(passphrase)
 }
 
 /// Implementation of age callbacks that makes requests to the user via the UI.
