@@ -11,6 +11,12 @@ to 1.0.0 are beta releases.
 [age crate]: ../age/CHANGELOG.md
 
 ## [Unreleased]
+### Fixed
+- Passphrase encryption and decryption no longer fail with
+  `Code 275: unknown command` when the installed `pinentry` does not implement
+  `SETTIMEOUT` or `SETREPEAT` (for example pinentry 0.8.1). The prompt is
+  retried without the unsupported command, and falls back to the terminal if
+  `pinentry` still cannot ask.
 
 ## [0.13.0] - 2026-12-01
 ### Added
