@@ -354,4 +354,12 @@ pub(crate) mod tests {
             ParseRecipientKeyError::Invalid("invalid SSH recipient")
         );
     }
+
+    #[test]
+    fn ssh_rsa_all_zero_mpint() {
+        // string("ssh-rsa") || mpint([0x00]) || mpint([0x01])
+        let pk: Result<Recipient, ParseRecipientKeyError> =
+            "ssh-rsa AAAAB3NzaC1yc2EAAAABAAAAAAEB".parse();
+        assert!(pk.is_err());
+    }
 }
