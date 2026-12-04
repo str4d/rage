@@ -259,9 +259,10 @@ impl Error {
 }
 
 /// Runs the recipient plugin v1 protocol.
-pub(crate) fn run_v1<P: RecipientPluginV1>(mut plugin: P) -> io::Result<()> {
-    let mut conn = Connection::accept();
-
+pub(crate) fn run_v1<P: RecipientPluginV1, R: io::Read, W: io::Write>(
+    mut plugin: P,
+    mut conn: Connection<R, W>,
+) -> io::Result<()> {
     // Phase 1: collect recipients, and file keys to be wrapped
     let ((recipients, identities), file_keys, labels_supported) = {
         let (recipients, identities, file_keys, labels_supported) = conn.unidir_receive(

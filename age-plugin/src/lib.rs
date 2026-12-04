@@ -235,11 +235,31 @@ pub fn print_new_identity(plugin_name: &str, identity: &[u8], recipient: &[u8]) 
 /// [age plugin specification]: https://c2sp.org/age-plugin
 /// [`RecipientPluginV1::wrap_file_keys`]: crate::recipient::RecipientPluginV1::wrap_file_keys
 pub fn run_state_machine(state_machine: &str, handler: impl PluginHandler) -> io::Result<()> {
-    use age_core::plugin::{IDENTITY_V1, RECIPIENT_V1};
+    run_state_machine_with(state_machine, handler, io::stdin(), io::stdout())
+}
 
+/// Runs the plugin state machine defined by `state_machine` over arbitrary `input` and
+/// `output` streams.
+///
+/// This behaves identically to [`run_state_machine`], except that it communicates over
+/// the provided `input` and `output` streams instead of standard input and output (for
+/// example, a `UnixStream` or in-memory pipe).
+///
+/// # Panics
+///
+/// See [`run_state_machine`] for the conditions under which the state machine may panic.
+pub fn run_state_machine_with<R: io::Read, W: io::Write>(
+    state_machine: &str,
+    handler: impl PluginHandler,
+    input: R,
+    output: W,
+) -> io::Result<()> {
+    use age_core::plugin::{Connection, IDENTITY_V1, RECIPIENT_V1};
+
+    let conn = Connection::from_streams(input, output);
     match state_machine {
-        RECIPIENT_V1 => recipient::run_v1(handler.recipient_v1()?),
-        IDENTITY_V1 => identity::run_v1(handler.identity_v1()?),
+        RECIPIENT_V1 => recipient::run_v1(handler.recipient_v1()?, conn),
+        IDENTITY_V1 => identity::run_v1(handler.identity_v1()?, conn),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "unknown plugin state machine",
