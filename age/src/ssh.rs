@@ -275,8 +275,8 @@ mod read_ssh {
             } else {
                 // Enforce canonicity
                 let mut non_zero_bytes = bytes;
-                while non_zero_bytes[0] == 0 {
-                    non_zero_bytes = &non_zero_bytes[1..];
+                while let [0, rest @ ..] = non_zero_bytes {
+                    non_zero_bytes = rest;
                 }
                 if non_zero_bytes.is_empty() {
                     // Non-canonical zero
