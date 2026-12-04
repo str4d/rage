@@ -101,18 +101,22 @@ impl Connection<DebugReader<ChildStdout>, DebugWriter<ChildStdin>> {
 }
 
 impl Connection<io::Stdin, io::Stdout> {
-    /// Initialise a connection from an age client.
+    /// Initialise a connection from an age client over standard input and output.
     pub fn accept() -> Self {
-        Connection {
-            input: BufReader::new(io::stdin()),
-            output: io::stdout(),
-            buffer: Zeroizing::new(String::new()),
-            _working_dir: None,
-        }
+        Self::from_streams(io::stdin(), io::stdout())
     }
 }
 
 impl<R: Read, W: Write> Connection<R, W> {
+    /// Initialise a connection over arbitrary input and output streams.
+    pub fn from_streams(input: R, output: W) -> Self {
+        Connection {
+            input: BufReader::new(input),
+            output,
+            buffer: Zeroizing::new(String::new()),
+            _working_dir: None,
+        }
+    }
     fn send<S: AsRef<str>>(
         &mut self,
         command: &str,
@@ -486,18 +490,14 @@ mod tests {
         let client_to_plugin = Pipe::new();
         let plugin_to_client = Pipe::new();
 
-        let mut client_conn = Connection {
-            input: BufReader::new(PipeReader::new(plugin_to_client.clone())),
-            output: PipeWriter::new(client_to_plugin.clone()),
-            buffer: Zeroizing::new(String::new()),
-            _working_dir: None,
-        };
-        let mut plugin_conn = Connection {
-            input: BufReader::new(PipeReader::new(client_to_plugin)),
-            output: PipeWriter::new(plugin_to_client),
-            buffer: Zeroizing::new(String::new()),
-            _working_dir: None,
-        };
+        let mut client_conn = Connection::from_streams(
+            PipeReader::new(plugin_to_client.clone()),
+            PipeWriter::new(client_to_plugin.clone()),
+        );
+        let mut plugin_conn = Connection::from_streams(
+            PipeReader::new(client_to_plugin),
+            PipeWriter::new(plugin_to_client),
+        );
 
         client_conn
             .unidir_send(|mut phase| phase.send("test", &["foo"], b"bar"))

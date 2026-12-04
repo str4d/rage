@@ -217,9 +217,10 @@ impl Error {
 }
 
 /// Runs the identity plugin v1 protocol.
-pub(crate) fn run_v1<P: IdentityPluginV1>(mut plugin: P) -> io::Result<()> {
-    let mut conn = Connection::accept();
-
+pub(crate) fn run_v1<P: IdentityPluginV1, R: io::Read, W: io::Write>(
+    mut plugin: P,
+    mut conn: Connection<R, W>,
+) -> io::Result<()> {
     // Phase 1: receive identities and stanzas
     let (identities, recipient_stanzas) = {
         let (identities, stanzas, _, _) = conn.unidir_receive(
