@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::Write,
+    io::{self, Write},
     process::{Command, Stdio},
 };
 
@@ -36,7 +36,12 @@ fn rage_warnings(
         cmd.env("AGE_PQC_WARNINGS", warnings);
     }
     let mut child = cmd.spawn().unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
+    // Several cases are rejected before rage reads its input, so it may exit before this write
+    // completes. The resulting broken pipe is expected; the tests check the exit status and stderr.
+    match child.stdin.take().unwrap().write_all(input) {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {}
+        res => res.unwrap(),
+    }
     child.wait_with_output().unwrap()
 }
 
