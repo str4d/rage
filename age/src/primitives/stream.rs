@@ -619,28 +619,29 @@ impl<R: Read + Seek> Seek for StreamReader<R> {
         let start = self.start()?;
         let target_pos = match pos {
             SeekFrom::Start(offset) => offset,
-            SeekFrom::Current(offset) => {
-                let res = (self.cur_plaintext_pos as i64) + offset;
-                if res >= 0 {
-                    res as u64
-                } else {
-                    return Err(io::Error::new(
+            SeekFrom::Current(offset) => self
+                .cur_plaintext_pos
+                .checked_add_signed(offset)
+                .ok_or_else(|| {
+                    io::Error::new(
                         io::ErrorKind::InvalidData,
-                        "cannot seek before the start",
-                    ));
-                }
-            }
-            SeekFrom::End(offset) => {
-                let res = (self.len()? as i64) + offset;
-                if res >= 0 {
-                    res as u64
-                } else {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "cannot seek before the start",
-                    ));
-                }
-            }
+                        if offset < 0 {
+                            "cannot seek before the start"
+                        } else {
+                            "cannot seek beyond the end of the stream"
+                        },
+                    )
+                })?,
+            SeekFrom::End(offset) => self.len()?.checked_add_signed(offset).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    if offset < 0 {
+                        "cannot seek before the start"
+                    } else {
+                        "cannot seek beyond the end of the stream"
+                    },
+                )
+            })?,
         };
 
         let cur_chunk_index = self.cur_plaintext_pos / CHUNK_SIZE as u64;
@@ -653,9 +654,16 @@ impl<R: Read + Seek> Seek for StreamReader<R> {
             self.cur_plaintext_pos = target_pos;
         } else {
             // Reposition even within the same chunk when no decrypted plaintext is held.
-            self.inner.seek(SeekFrom::Start(
-                start + (target_chunk_index * ENCRYPTED_CHUNK_SIZE as u64),
-            ))?;
+            let inner_pos = target_chunk_index
+                .checked_mul(ENCRYPTED_CHUNK_SIZE as u64)
+                .and_then(|offset| start.checked_add(offset))
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "cannot seek beyond the end of the stream",
+                    )
+                })?;
+            self.inner.seek(SeekFrom::Start(inner_pos))?;
             if let StartPos::Implicit(offset) = &mut self.start {
                 *offset += self.encrypted_pos as u64;
             }
@@ -826,6 +834,35 @@ mod tests {
             .unwrap();
         let mut empty_reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(empty));
         assert_eq!(empty_reader.seek(SeekFrom::End(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn seek_with_overflowing_offset_errors_instead_of_panicking() {
+        let mut encrypted = Vec::new();
+        Stream::encrypt(PayloadKey([7; 32].into()), &mut encrypted)
+            .finish()
+            .unwrap();
+        let mut reader = Stream::decrypt(PayloadKey([7; 32].into()), Cursor::new(encrypted));
+        // Seeking far beyond EOF is allowed positionally, but adding another
+        // i64::MAX on top overflows u64 and must error instead of panicking
+        // (debug) or wrapping (release).
+        assert_eq!(reader.seek(SeekFrom::Start(1 << 63)).unwrap(), 1 << 63);
+        assert_eq!(
+            reader.seek(SeekFrom::Current(i64::MAX)).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        // The chunk-offset multiplication for u64::MAX overflows as well.
+        assert_eq!(
+            reader.seek(SeekFrom::Start(u64::MAX)).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        // A huge SeekFrom::End offset must not panic either (it errors when
+        // the nonexistent chunk is authenticated).
+        assert!(reader.seek(SeekFrom::End(i64::MAX)).is_err());
+        // The failed seeks must not corrupt the reader.
+        assert_eq!(reader.seek(SeekFrom::Start(0)).unwrap(), 0);
+        let mut buf = [0; 1];
+        assert_eq!(reader.read(&mut buf).unwrap(), 0);
     }
 
     #[test]
