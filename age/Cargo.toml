@@ -90,7 +90,7 @@ memchr = { version = "2.5", optional = true }
 # Common CLI dependencies
 console = { workspace = true, optional = true, features = ["std"] }
 is-terminal = { version = "0.4", optional = true }
-rpassword = { version = "7", optional = true }
+rpassword = { version = "8", optional = true }
 
 [target.'cfg(any(unix, windows))'.dependencies]
 # Plugin management
