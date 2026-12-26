@@ -1230,17 +1230,18 @@ impl<R: BufRead + Seek> Seek for ArmoredReader<R> {
                     let start = self.start()?;
                     let target_pos = match pos {
                         SeekFrom::Start(offset) => offset,
-                        SeekFrom::Current(offset) => {
-                            let res = (self.data_read as i64) + offset;
-                            if res >= 0_i64 {
-                                res as u64
-                            } else {
-                                return Err(io::Error::new(
+                        SeekFrom::Current(offset) => (self.data_read as u64)
+                            .checked_add_signed(offset)
+                            .ok_or_else(|| {
+                                io::Error::new(
                                     io::ErrorKind::InvalidData,
-                                    "cannot seek before the start",
-                                ));
-                            }
-                        }
+                                    if offset < 0 {
+                                        "cannot seek before the start"
+                                    } else {
+                                        "cannot seek beyond the end of the stream"
+                                    },
+                                )
+                            })?,
                         SeekFrom::End(offset) => {
                             let data_len = match self.data_len {
                                 Some(n) => n,
@@ -1257,21 +1258,28 @@ impl<R: BufRead + Seek> Seek for ArmoredReader<R> {
                                 }
                             };
 
-                            let res = (data_len as i64) + offset;
-                            if res >= 0 {
-                                res as u64
-                            } else {
-                                return Err(io::Error::new(
+                            data_len.checked_add_signed(offset).ok_or_else(|| {
+                                io::Error::new(
                                     io::ErrorKind::InvalidData,
-                                    "cannot seek before the start",
-                                ));
-                            }
+                                    if offset < 0 {
+                                        "cannot seek before the start"
+                                    } else {
+                                        "cannot seek beyond the end of the stream"
+                                    },
+                                )
+                            })?
                         }
                     };
 
                     if !armored {
                         // We can seek directly on the inner reader.
-                        self.inner.seek(SeekFrom::Start(start + target_pos))?;
+                        let inner_pos = start.checked_add(target_pos).ok_or_else(|| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "cannot seek beyond the end of the stream",
+                            )
+                        })?;
+                        self.inner.seek(SeekFrom::Start(inner_pos))?;
                         self.byte_start = 0;
                         self.byte_end = 0;
                         self.data_read = target_pos as usize;
@@ -1589,6 +1597,43 @@ mod tests {
         r.seek(SeekFrom::End(-1337)).unwrap();
         r.read_exact(&mut buf).unwrap();
         assert_eq!(&buf[..], &data[data.len() - 1337..data.len() - 1237]);
+    }
+
+    #[test]
+    fn seek_with_overflowing_offset_errors_instead_of_panicking() {
+        for format in [Format::Binary, Format::AsciiArmor] {
+            let data = vec![42; 100];
+            let mut written = vec![];
+            {
+                let mut w = ArmoredWriter::wrap_output(&mut written, format).unwrap();
+                w.write_all(&data).unwrap();
+                w.finish().unwrap();
+            };
+            let mut r = ArmoredReader::new(Cursor::new(written));
+            let mut buf = [0; 5];
+            r.read_exact(&mut buf).unwrap();
+            // Huge offsets must not panic (debug) or wrap (release). Binary
+            // readers can seek beyond EOF positionally; armored readers error
+            // at EOF. Either way the reader must stay usable.
+            let _ = r.seek(SeekFrom::Current(i64::MAX));
+            let _ = r.seek(SeekFrom::End(i64::MAX));
+            let _ = r.seek(SeekFrom::Start(u64::MAX));
+            assert_eq!(r.seek(SeekFrom::Start(0)).unwrap(), 0);
+            r.read_exact(&mut buf).unwrap();
+            assert_eq!(buf, [42; 5]);
+        }
+
+        // Binary: seek far beyond EOF, then overflow u64 with Current.
+        let mut r = ArmoredReader::new(Cursor::new(vec![42; 100]));
+        assert_eq!(
+            r.seek(SeekFrom::Start((1 << 63) + 1)).unwrap(),
+            (1 << 63) + 1
+        );
+        assert_eq!(
+            r.seek(SeekFrom::Current(i64::MAX)).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert_eq!(r.seek(SeekFrom::Start(0)).unwrap(), 0);
     }
 
     #[test]
